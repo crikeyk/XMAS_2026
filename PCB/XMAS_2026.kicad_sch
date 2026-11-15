@@ -9496,12 +9496,6 @@
 		)
 	)
 	(junction
-		(at 289.56 107.95)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "0118bb85-131e-4c06-a2d9-46f42be0ab27")
-	)
-	(junction
 		(at 85.09 46.99)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -9548,6 +9542,18 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "26700f48-bfa2-4b9c-a59c-25f134fc92a5")
+	)
+	(junction
+		(at 256.54 123.19)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "2dc92ff1-903c-4058-843e-6c1ae8c4aac0")
+	)
+	(junction
+		(at 289.56 107.95)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "3ea960fa-5432-4c08-a430-aa982ef0e362")
 	)
 	(junction
 		(at 83.82 86.36)
@@ -9716,6 +9722,12 @@
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "cca292f2-e904-4a0c-9466-71114653682c")
+	)
+	(junction
+		(at 243.84 132.08)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "d145507e-89a3-4498-908f-36fa9cb16b6b")
 	)
 	(junction
 		(at 157.48 148.59)
@@ -9937,13 +9949,13 @@
 	)
 	(wire
 		(pts
-			(xy 284.48 107.95) (xy 289.56 107.95)
+			(xy 265.43 116.84) (xy 265.43 121.92)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
-		(uuid "15c7e1f1-d41e-45eb-9777-a048d6caccea")
+		(uuid "13d8cf35-133a-4f0f-bd36-1fa97577588e")
 	)
 	(wire
 		(pts
@@ -9994,6 +10006,16 @@
 			(type default)
 		)
 		(uuid "172daec5-3782-4431-ac86-fbaba0eb712a")
+	)
+	(wire
+		(pts
+			(xy 243.84 123.19) (xy 243.84 132.08)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "17486c42-156e-4f7e-b701-60fd48f8a55a")
 	)
 	(wire
 		(pts
@@ -10157,7 +10179,7 @@
 	)
 	(wire
 		(pts
-			(xy 234.95 132.08) (xy 251.46 132.08)
+			(xy 227.33 132.08) (xy 243.84 132.08)
 		)
 		(stroke
 			(width 0)
@@ -10424,6 +10446,16 @@
 			(type default)
 		)
 		(uuid "41d59739-a567-4954-bf25-6d674d7feaa2")
+	)
+	(wire
+		(pts
+			(xy 285.75 107.95) (xy 289.56 107.95)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "4273092a-be9b-4c32-bf99-8b0d2bea3860")
 	)
 	(wire
 		(pts
@@ -11287,7 +11319,7 @@
 	)
 	(wire
 		(pts
-			(xy 307.34 107.95) (xy 308.61 107.95)
+			(xy 307.34 107.95) (xy 309.88 107.95)
 		)
 		(stroke
 			(width 0)
@@ -11977,6 +12009,16 @@
 	)
 	(wire
 		(pts
+			(xy 252.73 123.19) (xy 256.54 123.19)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c3e0e770-7be2-455c-bbe4-3d58a0596796")
+	)
+	(wire
+		(pts
 			(xy 29.21 34.29) (xy 34.29 34.29)
 		)
 		(stroke
@@ -12014,6 +12056,16 @@
 			(type default)
 		)
 		(uuid "c5463acd-5046-410e-a41f-44e226ce77c3")
+	)
+	(wire
+		(pts
+			(xy 243.84 132.08) (xy 251.46 132.08)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c6562ccd-0170-46a9-9735-53b186bcb409")
 	)
 	(wire
 		(pts
@@ -12257,6 +12309,16 @@
 	)
 	(wire
 		(pts
+			(xy 256.54 123.19) (xy 256.54 116.84)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "df774af9-3330-4f73-abbb-e53022364866")
+	)
+	(wire
+		(pts
 			(xy 201.93 60.96) (xy 201.93 63.5)
 		)
 		(stroke
@@ -12367,6 +12429,16 @@
 	)
 	(wire
 		(pts
+			(xy 245.11 123.19) (xy 243.84 123.19)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "e81a2e87-a3da-420d-9d1e-42068bc31e9d")
+	)
+	(wire
+		(pts
 			(xy 83.82 86.36) (xy 86.36 86.36)
 		)
 		(stroke
@@ -12427,7 +12499,7 @@
 	)
 	(wire
 		(pts
-			(xy 256.54 124.46) (xy 256.54 121.92)
+			(xy 256.54 124.46) (xy 256.54 123.19)
 		)
 		(stroke
 			(width 0)
@@ -12545,26 +12617,6 @@
 		)
 		(uuid "ff9325f5-3a4f-41d9-abbc-2ce3bc54455d")
 	)
-	(label "LED7"
-		(at 214.63 194.31 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "070b0303-fc1a-4f13-b29a-fbf18f1f3a5f")
-	)
-	(label "LED12"
-		(at 214.63 181.61 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "0d8c0d9f-6fa3-4709-954d-6f14743a576a")
-	)
 	(label "LED13"
 		(at 293.37 43.18 90)
 		(effects
@@ -12575,15 +12627,15 @@
 		)
 		(uuid "1bcfbe05-d9f8-435d-a875-c7ffb4858f0d")
 	)
-	(label "LED9"
-		(at 214.63 189.23 180)
+	(label "LED4"
+		(at 209.55 176.53 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
-		(uuid "1cd2e91a-fa51-46b0-9984-3a5f53c304a9")
+		(uuid "21b6d84d-7aef-4a8d-bbe8-fc4e7abd8929")
 	)
 	(label "SCK"
 		(at 270.51 139.7 0)
@@ -12625,15 +12677,15 @@
 		)
 		(uuid "2908744a-bc3b-422d-ba59-21b77b68503d")
 	)
-	(label "LED5"
-		(at 214.63 199.39 180)
+	(label "LED0"
+		(at 209.55 166.37 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
-		(uuid "30ded23f-23db-4f04-9731-022b9ede51e2")
+		(uuid "2abe8496-4ced-4917-a297-773b914a80c8")
 	)
 	(label "CS_ACC_MCU"
 		(at 209.55 227.33 0)
@@ -12665,6 +12717,16 @@
 		)
 		(uuid "3bb37397-ec4b-403a-9873-7ef458c76731")
 	)
+	(label "LED7"
+		(at 209.55 184.15 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "4102e04a-500f-4804-b596-2e831543e816")
+	)
 	(label "USB_N"
 		(at 123.19 189.23 0)
 		(effects
@@ -12674,6 +12736,16 @@
 			(justify left bottom)
 		)
 		(uuid "462b86c8-ebb0-47e1-b00c-db61272d8f99")
+	)
+	(label "LED5"
+		(at 209.55 179.07 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "466bfc8c-f62b-49c1-a4ae-8c7d2cfc2cfb")
 	)
 	(label "LED19"
 		(at 354.33 43.18 90)
@@ -12725,6 +12797,16 @@
 		)
 		(uuid "501abfbe-e9c7-4931-8de7-b63639217836")
 	)
+	(label "LED3"
+		(at 209.55 173.99 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "52810340-2d41-46fd-9cda-48e5e979c0f5")
+	)
 	(label "MOSI"
 		(at 209.55 214.63 0)
 		(effects
@@ -12744,16 +12826,6 @@
 			(justify left bottom)
 		)
 		(uuid "56b7f230-3cfe-4f69-999d-86ffa067405f")
-	)
-	(label "LED11"
-		(at 214.63 184.15 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "611a27eb-fe69-47bc-adf2-4180098beecc")
 	)
 	(label "LED18"
 		(at 344.17 43.18 90)
@@ -12785,16 +12857,6 @@
 		)
 		(uuid "70c35215-4218-44e6-b854-dd7570268fa0")
 	)
-	(label "LED8"
-		(at 214.63 191.77 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "76c16b19-1e0b-46f6-b76a-15aca8334694")
-	)
 	(label "INT1"
 		(at 209.55 224.79 0)
 		(effects
@@ -12805,15 +12867,35 @@
 		)
 		(uuid "791683a6-7a10-4228-81c3-1b16d1533679")
 	)
-	(label "LED3"
-		(at 214.63 204.47 180)
+	(label "LED18"
+		(at 209.55 212.09 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
-		(uuid "7e2e0037-7cf9-4474-abfa-30a4966904eb")
+		(uuid "7ba62d06-4808-430b-9192-3e0b0d080271")
+	)
+	(label "LED13"
+		(at 209.55 199.39 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "7c2bc6be-12ee-4128-a825-e31a929ed14e")
+	)
+	(label "LED6"
+		(at 209.55 181.61 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "7f23e0a4-202d-4dae-a136-96fc8086ddab")
 	)
 	(label "LED1"
 		(at 171.45 41.91 90)
@@ -12865,25 +12947,15 @@
 		)
 		(uuid "8c9ffe51-1483-4e59-90b2-b4cab3a969a3")
 	)
-	(label "LED15"
-		(at 214.63 173.99 180)
+	(label "LED11"
+		(at 209.55 194.31 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
-		(uuid "95ad318c-3065-480c-a083-ae980441d30a")
-	)
-	(label "LED6"
-		(at 214.63 196.85 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "9990c289-233c-4057-9aab-164cd0f23950")
+		(uuid "93ad2da7-738e-41b8-8d97-de682daed3c7")
 	)
 	(label "LED0"
 		(at 161.29 41.91 90)
@@ -12905,6 +12977,16 @@
 		)
 		(uuid "9f7f2588-bde7-48d8-a855-802b7e89b05b")
 	)
+	(label "LED17"
+		(at 209.55 209.55 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "9f87d6f0-2f33-4130-963b-d50acfae41ac")
+	)
 	(label "LED12"
 		(at 283.21 43.18 90)
 		(effects
@@ -12924,46 +13006,6 @@
 			(justify left bottom)
 		)
 		(uuid "aaae560f-a6b3-4251-ad94-21c14b0be91e")
-	)
-	(label "LED18"
-		(at 214.63 166.37 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "ab1f3c09-7552-4e3a-b624-978a3326f041")
-	)
-	(label "LED10"
-		(at 214.63 186.69 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "b18d33d7-1d1d-4c20-9252-2d75ea6fb636")
-	)
-	(label "LED2"
-		(at 214.63 207.01 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "b19a7549-6996-44d2-a7ea-b67aab65cb5d")
-	)
-	(label "LED14"
-		(at 214.63 176.53 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "b6a60cae-224c-426b-a0fa-24bbdd47dedf")
 	)
 	(label "MISO"
 		(at 270.51 134.62 0)
@@ -12995,8 +13037,18 @@
 		)
 		(uuid "c3cd66a6-82f0-4c0a-a412-99a2aa03869a")
 	)
+	(label "LED2"
+		(at 209.55 171.45 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "c9783c04-2f68-471a-be36-76babb73a949")
+	)
 	(label "CS_ACC_MCU"
-		(at 234.95 132.08 0)
+		(at 227.33 132.08 0)
 		(effects
 			(font
 				(size 1.27 1.27)
@@ -13005,15 +13057,35 @@
 		)
 		(uuid "c9f60242-5e4c-4d3a-9097-e8bf878d0cf4")
 	)
-	(label "LED17"
-		(at 214.63 168.91 180)
+	(label "LED8"
+		(at 209.55 186.69 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
-		(uuid "ce5b6135-e1c6-4d78-bd1a-1a321785f723")
+		(uuid "cc46e374-9831-4e13-ae03-13adf99e6245")
+	)
+	(label "LED16"
+		(at 209.55 207.01 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "cd7e84d5-c246-4c60-bb35-e573919e0c6a")
+	)
+	(label "LED10"
+		(at 209.55 191.77 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "cf8f574d-e30c-4704-98ea-d5d9da1dbd38")
 	)
 	(label "CS_ACC"
 		(at 270.51 132.08 0)
@@ -13035,6 +13107,26 @@
 		)
 		(uuid "d3a17fb7-979e-4c55-900c-07d40f71d35e")
 	)
+	(label "LED14"
+		(at 209.55 201.93 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "d8b0d189-dc44-4279-8a05-c4f59f41c94d")
+	)
+	(label "LED9"
+		(at 209.55 189.23 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "ddd3447d-3017-4a1b-b0ab-dfdf3698e08c")
+	)
 	(label "USB_P"
 		(at 123.19 191.77 0)
 		(effects
@@ -13055,6 +13147,16 @@
 		)
 		(uuid "e1afba03-4d00-4ba0-a466-58628306bca6")
 	)
+	(label "LED1"
+		(at 209.55 168.91 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "e2f8e205-d656-41fd-9566-a7ba04a5f30d")
+	)
 	(label "LED16"
 		(at 323.85 43.18 90)
 		(effects
@@ -13065,55 +13167,25 @@
 		)
 		(uuid "e8795e0b-f8b4-4d6b-8abb-95ef3a560643")
 	)
-	(label "LED4"
-		(at 214.63 201.93 180)
+	(label "LED15"
+		(at 209.55 204.47 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
-		(uuid "f3acace2-a718-48b6-9458-d832e4664f88")
+		(uuid "ee1af1ea-ab33-40f0-8fb4-6aea63332ac2")
 	)
-	(label "LED13"
-		(at 214.63 179.07 180)
+	(label "LED12"
+		(at 209.55 196.85 0)
 		(effects
 			(font
 				(size 1.27 1.27)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
-		(uuid "f3f6098a-bb5a-48b5-8536-1b6d3ff24825")
-	)
-	(label "LED1"
-		(at 214.63 209.55 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "f550d393-315d-4ab2-b122-7c9e37c643cf")
-	)
-	(label "LED0"
-		(at 214.63 212.09 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "f56ebf63-f7cd-45bf-8833-56d5dcfd6e5c")
-	)
-	(label "LED16"
-		(at 214.63 171.45 180)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right bottom)
-		)
-		(uuid "fb1fc271-bd75-46e9-83ae-205899e4fba0")
+		(uuid "f3beede3-a1ec-472f-8f3d-16a0e6f5e4c0")
 	)
 	(symbol
 		(lib_id "power:GND")
@@ -17149,7 +17221,7 @@
 				)
 			)
 		)
-		(property "Value" "+3V3"
+		(property "Value" "VBAT_SW"
 			(at 125.73 80.01 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22394,7 +22466,7 @@
 	)
 	(symbol
 		(lib_id "power:+3V3")
-		(at 265.43 121.92 0)
+		(at 265.43 116.84 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -22405,7 +22477,7 @@
 		(fields_autoplaced yes)
 		(uuid "4dcfb17f-78f4-4488-8c68-371d43d6ec59")
 		(property "Reference" "#PWR092"
-			(at 265.43 125.73 0)
+			(at 265.43 120.65 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22416,7 +22488,7 @@
 			)
 		)
 		(property "Value" "VBAT"
-			(at 265.43 116.84 0)
+			(at 265.43 111.76 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -22426,7 +22498,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 265.43 121.92 0)
+			(at 265.43 116.84 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22437,7 +22509,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 265.43 121.92 0)
+			(at 265.43 116.84 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22448,7 +22520,7 @@
 			)
 		)
 		(property "Description" "Power symbol creates a global label with name \"+3V3\""
-			(at 265.43 121.92 0)
+			(at 265.43 116.84 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -22459,7 +22531,7 @@
 			)
 		)
 		(property "LCSC" ""
-			(at 265.43 121.92 0)
+			(at 265.43 116.84 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -31309,7 +31381,7 @@
 	)
 	(symbol
 		(lib_id "power:+3V3")
-		(at 256.54 121.92 0)
+		(at 256.54 116.84 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -31320,7 +31392,7 @@
 		(fields_autoplaced yes)
 		(uuid "a20e67f6-552c-4508-9069-c143f661b742")
 		(property "Reference" "#PWR030"
-			(at 256.54 125.73 0)
+			(at 256.54 120.65 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -31330,8 +31402,8 @@
 				)
 			)
 		)
-		(property "Value" "+3V3"
-			(at 256.54 116.84 0)
+		(property "Value" "VBAT_SW"
+			(at 256.54 111.76 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -31341,7 +31413,7 @@
 			)
 		)
 		(property "Footprint" ""
-			(at 256.54 121.92 0)
+			(at 256.54 116.84 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -31352,7 +31424,7 @@
 			)
 		)
 		(property "Datasheet" ""
-			(at 256.54 121.92 0)
+			(at 256.54 116.84 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -31363,7 +31435,7 @@
 			)
 		)
 		(property "Description" "Power symbol creates a global label with name \"+3V3\""
-			(at 256.54 121.92 0)
+			(at 256.54 116.84 0)
 			(hide yes)
 			(show_name no)
 			(do_not_autoplace no)
@@ -33814,7 +33886,7 @@
 				)
 			)
 		)
-		(property "Value" "+3V3"
+		(property "Value" "VBAT_SW"
 			(at 80.01 129.54 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -34550,7 +34622,7 @@
 				)
 			)
 		)
-		(property "Value" "+3V3"
+		(property "Value" "VBAT_SW"
 			(at 167.64 121.92 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -34898,7 +34970,7 @@
 				)
 			)
 		)
-		(property "Value" "+3V3"
+		(property "Value" "VBAT_SW"
 			(at 140.97 163.83 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -38668,6 +38740,273 @@
 		)
 	)
 	(symbol
+		(lib_id "PCM_JLCPCB-Resistors:0402,100kΩ")
+		(at 248.92 123.19 90)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "ebccfafc-550e-4f49-92fd-7f2fdc93d375")
+		(property "Reference" "R17"
+			(at 250.952 120.396 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "100kΩ"
+			(at 248.92 123.19 90)
+			(show_name no)
+			(do_not_autoplace yes)
+			(effects
+				(font
+					(size 0.8 0.8)
+				)
+			)
+		)
+		(property "Footprint" "PCM_JLCPCB:R_0402"
+			(at 248.92 124.968 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" "https://www.lcsc.com/datasheet/lcsc_datasheet_2206010100_UNI-ROYAL-Uniroyal-Elec-0402WGF1003TCE_C25741.pdf"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "-55°C~+155°C 100kΩ 50V 62.5mW Thick Film Resistor ±1% ±100ppm/°C 0402 Chip Resistor - Surface Mount ROHS"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C25741"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Stock" "5244197"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Price" "0.004USD"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Process" "SMT"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Minimum Qty" "20"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Attrition Qty" "10"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Class" "Basic Component"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Category" "Resistors,Chip Resistor - Surface Mount"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Manufacturer" "UNI-ROYAL(Uniroyal Elec)"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Part" "0402WGF1003TCE"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Resistance" "100kΩ"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Power(Watts)" "62.5mW"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Type" "Thick Film Resistors"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Overload Voltage (Max)" "50V"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Operating Temperature Range" "-55°C~+155°C"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Tolerance" "±1%"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Temperature Coefficient" "±100ppm/°C"
+			(at 248.92 123.19 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "2"
+			(uuid "7cd43e15-a740-4e69-aed9-ec382e7995be")
+		)
+		(pin "1"
+			(uuid "66b209bf-b35a-4a81-aada-dd14237e9282")
+		)
+		(instances
+			(project "XMAS_2026"
+				(path "/67d8c47b-5fde-4a4a-9b9e-7bb01561ec4b"
+					(reference "R17")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
 		(lib_id "PCM_JLCPCB-Capacitors:0402,100nF")
 		(at 171.45 140.97 90)
 		(unit 1)
@@ -40072,7 +40411,7 @@
 				)
 			)
 		)
-		(property "Value" "+3V3"
+		(property "Value" "VBAT_SW"
 			(at 139.7 30.48 0)
 			(show_name no)
 			(do_not_autoplace no)

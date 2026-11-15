@@ -1,6 +1,6 @@
 {
   "board": {
-    "active_layer": 2,
+    "active_layer": 4,
     "active_layer_preset": "",
     "auto_track_width": false,
     "hidden_netclasses": [],
@@ -17,17 +17,17 @@
     },
     "prototype_zone_fills": false,
     "selection_filter": {
-      "dimensions": true,
+      "dimensions": false,
       "footprints": true,
-      "graphics": true,
-      "keepouts": true,
+      "graphics": false,
+      "keepouts": false,
       "lockedItems": false,
-      "otherItems": true,
-      "pads": true,
-      "text": true,
+      "otherItems": false,
+      "pads": false,
+      "text": false,
       "tracks": true,
       "vias": true,
-      "zones": true
+      "zones": false
     },
     "visible_items": [
       "vias",
@@ -51,7 +51,7 @@
       "conflict_shadows",
       "shapes"
     ],
-    "visible_layers": "00000000_00000000_00000080_a20000f5",
+    "visible_layers": "00000000_00000000_00000080_a2000055",
     "zone_display_mode": 1
   },
   "git": {
@@ -96,16 +96,16 @@
     "col_widths": [
       162,
       147,
+      181,
+      145,
+      156,
+      185,
+      159,
+      154,
       91,
-      67,
       91,
-      91,
-      91,
-      71,
-      91,
-      91,
-      91,
-      91
+      99,
+      99
     ],
     "custom_group_rules": [],
     "expanded_rows": [],
@@ -129,12 +129,12 @@
     "selection_filter": {
       "graphics": false,
       "images": false,
-      "labels": false,
+      "labels": true,
       "lockedItems": false,
       "otherItems": false,
       "pins": false,
       "ruleAreas": false,
-      "symbols": true,
+      "symbols": false,
       "text": false,
       "wires": false
     }
