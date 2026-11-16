@@ -17,17 +17,17 @@
     },
     "prototype_zone_fills": false,
     "selection_filter": {
-      "dimensions": false,
+      "dimensions": true,
       "footprints": true,
-      "graphics": false,
-      "keepouts": false,
+      "graphics": true,
+      "keepouts": true,
       "lockedItems": false,
-      "otherItems": false,
-      "pads": false,
-      "text": false,
+      "otherItems": true,
+      "pads": true,
+      "text": true,
       "tracks": true,
       "vias": true,
-      "zones": false
+      "zones": true
     },
     "visible_items": [
       "vias",
@@ -51,7 +51,7 @@
       "conflict_shadows",
       "shapes"
     ],
-    "visible_layers": "00000000_00000000_00000080_a2000055",
+    "visible_layers": "00000000_00000000_00000080_a2000015",
     "zone_display_mode": 1
   },
   "git": {
@@ -129,12 +129,12 @@
     "selection_filter": {
       "graphics": false,
       "images": false,
-      "labels": true,
+      "labels": false,
       "lockedItems": false,
       "otherItems": false,
       "pins": false,
       "ruleAreas": false,
-      "symbols": false,
+      "symbols": true,
       "text": false,
       "wires": false
     }
