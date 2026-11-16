@@ -9772,6 +9772,12 @@
 		(uuid "e4964f70-1708-4321-a42b-8355807d3075")
 	)
 	(junction
+		(at 293.37 139.7)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "ebf664d5-8684-4e63-801a-41c399b8cecf")
+	)
+	(junction
 		(at 170.18 252.73)
 		(diameter 0)
 		(color 0 0 0 0)
@@ -9956,6 +9962,16 @@
 			(type default)
 		)
 		(uuid "13d8cf35-133a-4f0f-bd36-1fa97577588e")
+	)
+	(wire
+		(pts
+			(xy 29.21 41.91) (xy 34.29 41.91)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "16018917-3147-4616-a7a1-1afd287dfbdb")
 	)
 	(wire
 		(pts
@@ -10689,6 +10705,16 @@
 	)
 	(wire
 		(pts
+			(xy 29.21 44.45) (xy 34.29 44.45)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "536eb826-70c7-4211-aa89-7d06b7da1b9e")
+	)
+	(wire
+		(pts
 			(xy 344.17 60.96) (xy 344.17 63.5)
 		)
 		(stroke
@@ -10719,7 +10745,7 @@
 	)
 	(wire
 		(pts
-			(xy 290.83 137.16) (xy 293.37 137.16)
+			(xy 290.83 137.16) (xy 294.64 137.16)
 		)
 		(stroke
 			(width 0)
@@ -10729,7 +10755,7 @@
 	)
 	(wire
 		(pts
-			(xy 318.77 147.32) (xy 309.88 147.32)
+			(xy 309.88 147.32) (xy 320.04 147.32)
 		)
 		(stroke
 			(width 0)
@@ -11639,16 +11665,6 @@
 	)
 	(wire
 		(pts
-			(xy 34.29 44.45) (xy 29.21 44.45)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "a79e1762-5e98-45cb-8acc-07d42b91fb93")
-	)
-	(wire
-		(pts
 			(xy 195.58 184.15) (xy 214.63 184.15)
 		)
 		(stroke
@@ -11869,23 +11885,13 @@
 	)
 	(wire
 		(pts
-			(xy 265.43 132.08) (xy 293.37 132.08)
+			(xy 265.43 132.08) (xy 294.64 132.08)
 		)
 		(stroke
 			(width 0)
 			(type default)
 		)
 		(uuid "ba06cfc8-dc56-4558-99a5-5f9c4d25761f")
-	)
-	(wire
-		(pts
-			(xy 29.21 41.91) (xy 34.29 41.91)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "bbb0eef0-7126-4dda-83bc-ca467f1bf6a8")
 	)
 	(wire
 		(pts
@@ -12566,6 +12572,16 @@
 			(type default)
 		)
 		(uuid "f6473619-330a-4927-a1d8-4585b847f5f2")
+	)
+	(wire
+		(pts
+			(xy 293.37 139.7) (xy 294.64 139.7)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "f6a4d0dd-0efa-45b7-bd21-3fc228385d02")
 	)
 	(wire
 		(pts
