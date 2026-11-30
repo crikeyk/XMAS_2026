@@ -11,6 +11,7 @@ set(SEED_DIR ${CMAKE_CURRENT_LIST_DIR}/seed)
 set(SEED_FILES
     ${SEED_DIR}/README.txt
     ${SEED_DIR}/settings.txt
+    ${SEED_DIR}/advanced.txt
     ${SEED_DIR}/message.txt
     ${SEED_DIR}/image.bmp
     ${SEED_DIR}/blank_template.bmp

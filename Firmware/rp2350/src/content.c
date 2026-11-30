@@ -27,17 +27,21 @@ void settings_defaults(Settings *s) {
     s->lit_dark = 1;
     s->passes = 0;
     s->sign = 1;
+    s->axis = 0;
+    s->axis_sign = -1;
     s->shift_ms = 6.0;
     s->anchor = ANCHOR_PEAKS;
+    s->shape = 1.0;
     s->width = 60.0;
     s->sleep_on = 1;
-    s->sleep_s = 3.0;
+    s->sleep_s = 1.0;
     memcpy(s->sleep_mode, "light", 6);
     s->wake_g = 0.25;
 }
 
-void settings_parse(Settings *s, const char *text) {
+void settings_parse(Settings *s, const char *text, const char *filename) {
     char msg[120];
+    const char *file = filename && filename[0] ? filename : "settings.txt";
     const char *p = text ? text : "";
     if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF)
         p += 3;
@@ -60,7 +64,7 @@ void settings_parse(Settings *s, const char *text) {
         if (!*a) continue;
         char *eq = strchr(a, '=');
         if (!eq) {
-            snprintf(msg, sizeof msg, "settings.txt line %d has no '=' : %s", line_no, a);
+            snprintf(msg, sizeof msg, "%s line %d has no '=' : %s", file, line_no, a);
             note(s, msg);
             continue;
         }
@@ -111,6 +115,15 @@ void settings_parse(Settings *s, const char *text) {
         } else if (!strcmp(key, "SIGN")) {
             if (num_end == val) { bad = 1; why = "not a number"; }
             else s->sign = num < 0 ? -1 : 1;
+        } else if (!strcmp(key, "AXIS")) {
+            const char *ap = lv;
+            int sgn = 1;
+            if (*ap == '+') ap++;
+            else if (*ap == '-') { sgn = -1; ap++; }
+            if (ap[0] && !ap[1] && (ap[0] == 'x' || ap[0] == 'y' || ap[0] == 'z')) {
+                s->axis = ap[0] - 'x';
+                s->axis_sign = sgn;
+            } else { bad = 1; why = "use +x -x +y -y +z -z"; }
         } else if (!strcmp(key, "SHIFT_MS")) {
             if (num_end == val) { bad = 1; why = "not a number"; }
             else s->shift_ms = num;
@@ -152,7 +165,7 @@ void settings_parse(Settings *s, const char *text) {
             s->sleep_on = yes(lv);
         } else if (!strcmp(key, "SLEEP_S")) {
             if (num_end == val) { bad = 1; why = "not a number"; }
-            else s->sleep_s = num < 1.0 ? 1.0 : num;
+            else s->sleep_s = num < 0.5 ? 0.5 : num;
         } else if (!strcmp(key, "SLEEP_MODE")) {
             if (strcmp(lv, "light") && strcmp(lv, "deep") && strcmp(lv, "soft")) {
                 bad = 1; why = "use light, deep or soft";
@@ -169,12 +182,12 @@ void settings_parse(Settings *s, const char *text) {
         } else if (!strcmp(key, "INT_TEST")) {
             s->int_test = yes(lv);
         } else {
-            snprintf(msg, sizeof msg, "settings.txt line %d: unknown setting '%s'", line_no, key);
+            snprintf(msg, sizeof msg, "%s line %d: unknown setting '%s'", file, line_no, key);
             note(s, msg);
             continue;
         }
         if (bad) {
-            snprintf(msg, sizeof msg, "settings.txt line %d: could not use '%s' (%s)", line_no, a, why);
+            snprintf(msg, sizeof msg, "%s line %d: could not use '%s' (%s)", file, line_no, a, why);
             note(s, msg);
         }
     }
@@ -243,13 +256,13 @@ static int line_columns(const char *txt, uint8_t *cols, int cap) {
     return n;
 }
 
-static uint16_t rev16(uint16_t m) {
-    uint16_t r = 0;
-    for (int i = 0; i < 16; i++) if (m & (1u << i)) r |= (uint16_t)(1u << (15 - i));
+static uint32_t rev20(uint32_t m) {
+    uint32_t r = 0;
+    for (int i = 0; i < 20; i++) if (m & (1u << i)) r |= 1u << (19 - i);
     return r;
 }
 
-static int build_text(Settings *s, const char *raw, uint16_t *masks, int cap) {
+static int build_text(Settings *s, const char *raw, uint32_t *masks, int cap) {
     char buf[1024];
     if (!raw) raw = "";
     snprintf(buf, sizeof buf, "%s", raw);
@@ -304,13 +317,13 @@ static int build_text(Settings *s, const char *raw, uint16_t *masks, int cap) {
         int off = (width - cn[li]) / 2;
         if (off < 0) off = 0;
         for (int i = 0; i < cn[li] && off + i < width; i++) {
-            uint16_t m = 0;
+            uint32_t m = 0;
             uint8_t b = colb[li][i];
             for (int r = 0; r < 7; r++) {
                 if ((b >> r) & 1) {
-                    if (nlines == 1) m |= (uint16_t)(3u << (13 - 2 * r));
-                    else if (li == 0) m |= (uint16_t)(1u << (15 - r));
-                    else m |= (uint16_t)(1u << (6 - r));
+                    if (nlines == 1) m |= 3u << (3 + 2 * r);          /* two LEDs per row, centred */
+                    else if (li == 0) m |= 1u << r;                   /* top line, LED0 is the top */
+                    else m |= 1u << (13 + r);                         /* bottom line, LEDs 13..19 */
                 }
             }
             masks[off + i] |= m;
@@ -323,7 +336,7 @@ static int rd_u16(const uint8_t *p) { return p[0] | (p[1] << 8); }
 static int rd_u32(const uint8_t *p) { return (int)(p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24)); }
 static int rd_s32(const uint8_t *p) { return rd_u32(p); }
 
-static int load_bmp(Settings *s, const uint8_t *bmp, int len, uint16_t *cols, int cap) {
+static int load_bmp(Settings *s, const uint8_t *bmp, int len, uint32_t *cols, int cap) {
     char msg[96];
     if (!bmp || len < 54 || bmp[0] != 'B' || bmp[1] != 'M') {
         note(s, "image.bmp: not a .bmp file");
@@ -368,7 +381,7 @@ static int load_bmp(Settings *s, const uint8_t *bmp, int len, uint16_t *cols, in
         note(s, "image.bmp: picture is too wide");
         return -1;
     }
-    int out_h = 16;
+    int out_h = 20;
     int out_w = (h != out_h) ? (w * out_h + h / 2) / h : w;
     if (out_w < 1) out_w = 1;
     if (out_w > cap) out_w = cap;
@@ -406,15 +419,15 @@ static int load_bmp(Settings *s, const uint8_t *bmp, int len, uint16_t *cols, in
                 lum = (row[o + 2] * 30 + row[o + 1] * 59 + row[o] * 11) / 100;
             }
             int on = s->lit_dark ? (lum < 128) : (lum >= 128);
-            if (on) cols[c] |= (uint16_t)(1u << (15 - r));
+            if (on) cols[c] |= 1u << r;   /* row 0 is the top LED */
         }
     }
     return out_w;
 }
 
-static void finish_frame(const Settings *s, uint16_t *masks, int n, double pitch, double *half_out) {
+static void finish_frame(const Settings *s, uint32_t *masks, int n, double pitch, double *half_out) {
     if (s->flip) {
-        for (int i = 0; i < n; i++) masks[i] = rev16(masks[i]);
+        for (int i = 0; i < n; i++) masks[i] = rev20(masks[i]);
     }
     double half = n * pitch * s->stretch / 2.0;
     double limit = s->width / 100.0;

@@ -1,40 +1,23 @@
-"""16-LED strip driver for the RP2350 PoV board (CircuitPython).
+"""20-LED strip for the XMAS_2026 wand (CircuitPython).
 
-Two interchangeable methods, SAME API (show / set / clear). LEDs are addressed
-by logical index 0 = bottom .. 15 = top.
+Logical index 0 is the top LED (the accelerometer end) and 19 is the bottom.
+Each LED is a GPIO sourcing the anode through 120 ohms, cathode to ground,
+so HIGH = on.
 
-  method="gpio"  (DEFAULT, works today, accel-compatible)
-      The two 74HC595 outputs (anodes) are forced permanently HIGH, and each LED
-      is switched by its own cathode GPIO:  LED i  ->  GP(18 - i).
-      (LED0=GP18 ... LED15=GP3). After forcing the anodes high the shift-register
-      data/latch pins are released, so the accelerometer can use the SPI bus.
+  LED0..LED15  GP0..GP15
+  LED16..LED18 GP16..GP18
+  LED19        GP25
 
-  method="shift" (for AFTER the PCB fix / standalone LED use; NOT accel-compatible)
-      Cathodes are held LOW (common sink) and the 595s drive the anodes.
-      Uses the current (pre-fix) wiring: SER=GP19, SHCP/shift=GP25, STCP/latch=GP22.
-      NOTE: after you swap SHCP<->STCP on the PCB, change _SHCP_GP/_STCP_GP below
-      to 22/25 and you can switch this to hardware SPI.
-
-Quick use:
-    from leds import Leds
-    leds = Leds()            # gpio method
-    leds.show(0b0000000000000001)   # bit i -> LED i
-    leds.set(5, True)
-    leds.clear()
+The accelerometer SPI bus (GP19 MOSI, GP20 MISO, GP22 SCK, GP24 CS) is not
+shared with these pins.
 """
 import board
 import digitalio
 
 _OUT = digitalio.Direction.OUTPUT
 
-# LED i cathode is on GP(18 - i):  LED0->GP18, LED1->GP17, ... LED15->GP3
-_CATHODE_GP = tuple(18 - i for i in range(16))
-
-# 595 control pins (current wiring)
-_SER_GP, _SHCP_GP, _STCP_GP = 19, 25, 22
-
-# logical LED i -> shift stage (reg1 Q0..7 = stage0..7; reg2 Q0 = stage8; reg2 Q1..7 = stage9..15)
-_LED_TO_STAGE = (0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 8)
+# LED i -> GPIO. LED0 is the top of the wand.
+_LED_GP = tuple(list(range(16)) + [16, 17, 18, 25])
 
 
 def _out(gp, value):
@@ -48,63 +31,17 @@ class Leds:
     def __init__(self, method="gpio"):
         self.method = method
         self._state = 0
-        if method == "gpio":
-            self._init_gpio()
-        else:
-            self._init_shift()
+        self._pins = [_out(gp, False) for gp in _LED_GP]  # False = off
+        self._cath = self._pins  # old name; polarity is now active high
         self.clear()
 
-    # ---------- gpio method (default; frees SPI bus for the accel) ----------
-    def _init_gpio(self):
-        ser = _out(_SER_GP, False)
-        shcp = _out(_SHCP_GP, False)
-        stcp = _out(_STCP_GP, False)
-        ser.value = True                      # shift in sixteen 1s -> all anodes high
-        for _ in range(16):
-            shcp.value = False
-            shcp.value = True
-        stcp.value = True                     # latch all-high
-        stcp.value = False
-        ser.deinit()
-        stcp.deinit()                         # release GP19/GP22 for the accel SPI bus
-        self._shcp = shcp                     # keep GP25 owned + LOW so nothing shifts
-        self._cath = [_out(_CATHODE_GP[i], True) for i in range(16)]  # True = off
-
-    def _show_gpio(self, mask):
-        for i in range(16):
-            self._cath[i].value = not bool(mask & (1 << i))   # LOW = LED on
-
-    # ---------- shift method (standalone LED use / after PCB fix) ----------
-    def _init_shift(self):
-        self._cath = [_out(_CATHODE_GP[i], False) for i in range(16)]  # all sinks LOW
-        self._ser = _out(_SER_GP, False)
-        self._shcp = _out(_SHCP_GP, False)
-        self._stcp = _out(_STCP_GP, False)
-
-    def _show_shift(self, mask):
-        stage_bits = 0
-        for i in range(16):
-            if mask & (1 << i):
-                stage_bits |= 1 << _LED_TO_STAGE[i]
-        self._stcp.value = False
-        for s in range(15, -1, -1):
-            self._shcp.value = False
-            self._ser.value = bool((stage_bits >> s) & 1)
-            self._shcp.value = True
-        self._stcp.value = True
-        self._stcp.value = False
-
-    # ---------- public API (identical for both methods) ----------
     def show(self, mask):
-        """Light LEDs from a 16-bit mask: bit i -> LED i (0=bottom, 15=top)."""
-        self._state = mask & 0xFFFF
-        if self.method == "gpio":
-            self._show_gpio(self._state)
-        else:
-            self._show_shift(self._state)
+        """Light LEDs from a mask: bit i -> LED i (0 = top, 19 = bottom)."""
+        self._state = mask & ((1 << 20) - 1)
+        for i in range(20):
+            self._pins[i].value = bool(self._state & (1 << i))
 
     def set(self, i, on=True):
-        """Turn a single LED on/off, keeping the others."""
         if on:
             self._state |= (1 << i)
         else:
@@ -112,5 +49,4 @@ class Leds:
         self.show(self._state)
 
     def clear(self):
-        """All LEDs off."""
         self.show(0)

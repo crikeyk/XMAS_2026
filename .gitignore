@@ -7,10 +7,13 @@ __pycache__/
 .fseventsd/
 .metadata_never_index
 
-# KiCad lock and cache files
+# KiCad lock, cache, and local history
 ~*.lck
 *.lck
 fp-info-cache
+PCB/.history/
+PCB/.mcp-backups/
+PCB/XMAS_2026-backups/
 
 # CH572 compiler output
 Firmware/ch572/build/

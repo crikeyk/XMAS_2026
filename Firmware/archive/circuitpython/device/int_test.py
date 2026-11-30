@@ -1,9 +1,8 @@
-# int_test.py - SC7A20 INT1 / INT2 hardware check: which level is "active", and are the pins driven or released?
+# int_test.py - old-board SC7A20 interrupt check. Do not run this on a candy cane.
 #
-# HOW TO RUN (pick one):
-#   1. Put   INT_TEST = yes   in settings.txt. code.py runs this test at boot, then carries on as normal.
-#      Set it back to  no  afterwards, or it will run on every boot.
-#   2. Or save this file on the drive as code.py (keep a copy of the real code.py first).
+# It treats INT2 as GPIO21. On XMAS_2026, GPIO21 is keep-awake and INT2 is the
+# battery-rail switch, not a pin. Copying this file on as code.py will pull the
+# rail around. The bare-metal firmware ignores INT_TEST for the same reason.
 #
 # Two trials. Each one: configure BOTH interrupt generators (INT1 and INT2) to fire on motion, take a "before"
 # reading while the board is still, go into a soft "sleep" (LEDs off, both pins sampled every 20 ms), and when you

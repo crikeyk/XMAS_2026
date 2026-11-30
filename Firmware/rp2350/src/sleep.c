@@ -17,10 +17,12 @@
 
 volatile int g_woke_from_pstate;
 
+#ifdef POV_BENCH
 static void pstate_resume(pstate_bitset_t *pstate) {
     (void)pstate;
     g_woke_from_pstate = 1;
 }
+#endif
 
 static uint32_t aon_ms(void) {
     struct timespec ts;
@@ -44,14 +46,7 @@ double wake_g_actual(double wake_g) {
 }
 
 void wake_int_setup(double wake_g) {
-    int ths = wake_threshold(wake_g);
-    accel_write(0x21, 0x01);          /* high-pass into the comparator only */
-    accel_write(0x24, 0x08);          /* latch INT1 until INT1_SOURCE is read */
-    accel_write(0x25, 0x00);          /* active high */
-    accel_write(0x32, (uint8_t)ths);
-    accel_write(0x33, 1);             /* 1 sample = 2.5 ms at 400 Hz, same as v8 */
-    accel_write(0x30, 0x2A);          /* X or Y or Z high */
-    accel_write(0x22, 0x40);          /* route it to the INT1 pin last */
+    accel_wake_config(wake_threshold(wake_g), 0);
 }
 
 static void wait_ms(int ms) {
@@ -59,23 +54,26 @@ static void wait_ms(int ms) {
     while (!time_reached(until)) usb_task();
 }
 
+static int int_source_idle(void) {
+    uint8_t src = accel_read(0x31);
+    accel_read(0x35);
+    return (src & 0x40) == 0;
+}
+
 int wake_arm(void) {
-    /* Clearing the latch makes this pin blip high again about 50 ms later.
-     * A level wake treats that blip as "already awake", the power-down is
-     * refused, and the core keeps running at about 10 mA. */
+    /* Clearing the latch makes the pin blip again about 50 ms later. */
     for (int i = 0; i < 8; i++) {
         accel_read(0x26);
         wait_ms(30);
-        accel_read(0x31);
-        wait_ms(80);
-        if (!accel_int1_high()) {
-            wait_ms(40);
-            if (!accel_int1_high()) return 1;
+        if (int_source_idle()) {
+            wait_ms(80);
+            if (int_source_idle()) return 1;
         }
     }
     return 0;
 }
 
+#ifdef POV_BENCH
 static void hold_out(uint pin, int high) {
     gpio_put(pin, high ? 1 : 0);
     gpio_set_dir(pin, GPIO_OUT);
@@ -134,37 +132,33 @@ static int enter_pstate(pstate_bitset_t *ps) {
     }
     return rc;
 }
+#endif
 
 int sleep_enter(double wake_g) {
+    /* On battery this does not return: INT2 high removes the rail, and motion
+     * drives INT2 low again. On USB the diode holds the rail, so we come back. */
     leds_put(0);
-    leds_park();
-    accel_pins_idle();
-    wake_int_setup(wake_g);
-    accel_low_power_wake();
-    wait_ms(250);
-    pov_log("POV> sleep arm who=0x%02x ctrl1=0x%02x cfg=0x%02x int1=%d",
-            accel_who(), accel_read(0x20), accel_read(0x30), accel_int1_high());
-    pov_log_flush();
+    stay_awake_set(1);
+    accel_wake_config(wake_threshold(wake_g), 1);
+    wait_ms(50);
     if (!wake_arm()) {
-        pov_log("POV> PROBLEM: INT1 (GPIO23) stuck active; not sleeping");
-        accel_init();
-        leds_init();
-        usb_init();
+        pov_log("POV> PROBLEM: motion interrupt still latched; not releasing the rail");
+        pov_log_flush();
+        accel_run_mode();
         return -1;
     }
-    if (accel_int1_high()) {
-        accel_init();
-        leds_init();
-        usb_init();
-        return -2;
-    }
-    pstate_bitset_t ps = pstate_bitset_none();
-    int rc = enter_pstate(&ps);
-    /* Power-down reboots. Getting here means powman refused, so restore USB. */
-    accel_init();
-    leds_init();
-    usb_init();
-    return rc;
+    pov_log("POV> sleep accel ctrl1=0x%02x ctrl4=0x%02x", accel_read(0x20), accel_read(0x23));
+    pov_log("POV> releasing stay-awake. On battery the rail drops (INT2 high).");
+    pov_log_flush();
+    accel_park_bus();
+    stay_awake_set(0);
+    sleep_ms(150);
+    stay_awake_set(1);
+    accel_unpark_bus();
+    accel_run_mode();
+    pov_log("POV> still powered, so this is USB. Stay-awake is high again.");
+    pov_log_flush();
+    return -3;
 }
 
 #ifdef POV_BENCH

@@ -1,0 +1,37 @@
+# ==========================================================
+#   ADVANCED  -  leave this alone unless the picture is wrong.
+#   Same rules as settings.txt: change the word after "=", save.
+# ==========================================================
+
+# Which accelerometer axis is the left-right swing, and which way is positive.
+#    +x -x +y -y +z -z
+# Measured on this board: with the accelerometer end up and the LEDs facing you,
+# +X is to your right, and the swing that reads forwards is -x.
+AXIS = -x
+
+# How hard a nudge has to be before a sleeping wand wakes, in g.
+WAKE_G = 0.25
+
+# Lines up the left-to-right and right-to-left passes. Leave this off to see the words.
+# Turn CALIBRATE on and you should see THREE thin bars: left edge of the word,
+# the centre, and the right edge. Moving right lights the top half of the LEDs.
+# Moving left lights the bottom half.
+CALIBRATE = no
+SHIFT_MS = 6
+
+# Which part of the swing keeps time:
+#    peaks = the two ends of the swing
+#    zero  = the middle of the swing
+#    auto  = the wand picks one from how you swing
+ANCHOR = peaks
+
+# How much of the full sweep the display uses, in percent.
+WIDTH = 60
+
+# How the letters are spaced while they are being drawn.
+#    1 = constant speed (each part of the letter gets the same time)
+#    0 = smooth swing, faster through the middle of the word
+SHAPE = 1
+
+# yes = print a report to the serial console after you stop.
+DEBUG = no

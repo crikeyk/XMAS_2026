@@ -31,6 +31,17 @@ static double wrap_tau(double a) {
     return a;
 }
 
+static double swing_pos(double ph, double shape) {
+    double p = -cos(ph);
+    if (shape > 0.02) {
+        double u = fmod(ph, TWO_PI);
+        if (u < 0) u += TWO_PI;
+        if (u > PI) u = TWO_PI - u;
+        p = (1.0 - shape) * p + shape * (2.0 * u / PI - 1.0);
+    }
+    return p;
+}
+
 static double target_of(int ev) {
     if (ev == 1) return PI / 2.0;
     if (ev == -1) return 3.0 * PI / 2.0;
@@ -271,6 +282,7 @@ void tracker_on_sample(Tracker *t, double now, double xr) {
 }
 
 int tracker_mask(Tracker *t, double now, int warnings) {
+    (void)warnings;
     if (t->locked && t->w > 0 && now - t->t_c > HOLD * PI / t->w) {
         t->locked = 0;
         t->n_to++;
@@ -305,14 +317,14 @@ int tracker_mask(Tracker *t, double now, int warnings) {
         if (fi < 0 || fi >= fr->count) fi = 0;
         int n = fr->n[fi];
         double half = fr->half[fi];
-        const uint16_t *cols = fr->cols[fi];
+        const uint32_t *cols = fr->cols[fi];
         if (!t->pass_frozen) {
             t->draw_phi = t->phi;
             t->draw_w = t->w;
             t->draw_t = t->t_phi;
         }
         double ph = t->draw_phi + t->draw_w * (now - t->draw_t + t->shift_s);
-        double pos = -cos(ph);
+        double pos = swing_pos(ph, t->shape_eff);
         int direction = sin(ph) > 0 ? 1 : -1;
         if (half > 0 && pos >= -half && pos < half) {
             if (!t->pass_frozen) t->pass_dir = direction;
@@ -323,11 +335,11 @@ int tracker_mask(Tracker *t, double now, int warnings) {
         double edge_pos = cos(PI * t->edge_flash);
         if (t->calibrate) {
             if (fabs(pos) < 0.03 || fabs(pos - half) < 0.03 || fabs(pos + half) < 0.03)
-                mask = sin(ph) > 0 ? 0xFF00 : 0x00FF;
+                mask = sin(ph) > 0 ? 0x3FF : 0xFFC00;   /* top half one way, bottom half the other */
         } else if (t->passes && sin(ph) * t->passes <= 0) {
             mask = 0;
         } else if (t->edge_flash && (pos > edge_pos || pos < -edge_pos)) {
-            mask = 0xFFFF;
+            mask = (1 << 20) - 1;
         } else if (half > 0 && n > 0 && pos >= -half && pos < half) {
             col = (int)((pos / half + 1.0) * 0.5 * n);
             if (col < 0) col = 0;
@@ -346,9 +358,6 @@ int tracker_mask(Tracker *t, double now, int warnings) {
         }
     } else {
         t->pass_frozen = 0;
-        double ph = fmod(now, 2.0);
-        if (ph < 0) ph += 2.0;
-        if (ph < 0.04 || (warnings && ph > 0.2 && ph < 0.24)) mask = 1;
     }
     if (col != t->last_col) {
         if (col >= 0) {

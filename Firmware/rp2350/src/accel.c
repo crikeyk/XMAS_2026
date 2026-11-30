@@ -2,12 +2,14 @@
 
 #include "hardware/gpio.h"
 #include "hardware/spi.h"
+#include "pico/stdlib.h"
 
 #define PIN_MOSI 19
 #define PIN_MISO 20
 #define PIN_SCK  22
 #define PIN_CS   24
 #define PIN_INT1 23
+#define PIN_STAY 21
 
 static int s16_count(uint8_t lo, uint8_t hi) {
     int v = (hi << 8) | lo;
@@ -57,6 +59,22 @@ void accel_xyz_counts(int *x, int *y, int *z) {
     *z = s16_count(b[4], b[5]);
 }
 
+int accel_axis_counts(int axis) {
+    int x, y, z;
+    accel_xyz_counts(&x, &y, &z);
+    if (axis == 1) return y;
+    if (axis == 2) return z;
+    return x;
+}
+
+void stay_awake_init(void) {
+    gpio_init(PIN_STAY);
+    gpio_set_dir(PIN_STAY, GPIO_OUT);
+    gpio_put(PIN_STAY, 1);
+}
+
+void stay_awake_set(int on) { gpio_put(PIN_STAY, on ? 1 : 0); }
+
 void accel_init(void) {
     spi_init(spi0, 1000 * 1000);
     spi_set_format(spi0, 8, SPI_CPOL_1, SPI_CPHA_1, SPI_MSB_FIRST);
@@ -85,9 +103,50 @@ void accel_pins_idle(void) {
     gpio_set_dir(PIN_CS, GPIO_OUT);
 }
 
-void accel_low_power_wake(void) {
-    /* Drop HR so LPen is a real low-power mode, not a reserved combo. */
-    accel_write(0x23, 0x80 | (3 << 4));  /* BDU, +/-16 g, no HR */
-    accel_write(0x33, 0);                /* fire on the first sample over the threshold */
-    accel_write(0x20, 0x2F);             /* ODR 10 Hz, LPen, X/Y/Z */
+void accel_run_mode(void) {
+    accel_write(0x20, 0x77);
+    accel_write(0x23, 0x88 | (3 << 4));
+}
+
+void accel_wake_config(int threshold, int low_power) {
+    if (threshold < 1) threshold = 1;
+    if (threshold > 127) threshold = 127;
+    accel_write(0x21, 0x01);                 /* high-pass into the interrupt comparator */
+    accel_write(0x24, 0x0A);                 /* latch INT1 and INT2 until the source is read */
+    accel_write(0x32, (uint8_t)threshold);
+    accel_write(0x33, low_power ? 0 : 1);
+    accel_write(0x30, 0x2A);                 /* X or Y or Z high */
+    /* INT1 idles high when active-low. Through R11 that feeds the unpowered chip. */
+    accel_write(0x22, low_power ? 0x00 : 0x40);
+    accel_write(0x25, 0x42);                 /* IA1 on INT2, active low */
+    if (!low_power) return;
+    accel_write(0x1F, 0x00);                 /* temperature off */
+    accel_write(0x20, 0x00);                 /* power down so the new rate actually sticks */
+    sleep_ms(50);
+    accel_write(0x23, 0x80 | (3 << 4));      /* BDU, +/-16 g, high-res off */
+    accel_write(0x21, 0x01);
+    accel_write(0x32, (uint8_t)threshold);
+    accel_write(0x20, 0x2F);                 /* 10 Hz, low-power, X/Y/Z */
+}
+
+void accel_park_bus(void) {
+    gpio_put(PIN_CS, 1);
+    gpio_set_dir(PIN_CS, GPIO_OUT);
+    gpio_set_function(PIN_CS, GPIO_FUNC_SIO);
+    gpio_put(PIN_SCK, 1);
+    gpio_set_dir(PIN_SCK, GPIO_OUT);
+    gpio_set_function(PIN_SCK, GPIO_FUNC_SIO);
+    gpio_put(PIN_MOSI, 0);
+    gpio_set_dir(PIN_MOSI, GPIO_OUT);
+    gpio_set_function(PIN_MOSI, GPIO_FUNC_SIO);
+    gpio_put(PIN_CS, 1);
+}
+
+void accel_unpark_bus(void) {
+    gpio_set_function(PIN_MOSI, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_MISO, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_SCK, GPIO_FUNC_SPI);
+    gpio_set_function(PIN_CS, GPIO_FUNC_SIO);
+    gpio_set_dir(PIN_CS, GPIO_OUT);
+    gpio_put(PIN_CS, 1);
 }

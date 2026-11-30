@@ -96,7 +96,7 @@ static char const *const string_desc_arr[] = {
     "PoV Wand",
     NULL,
     "PoV serial",
-    "WAND",
+    "CANDYCANE",
 };
 
 static uint16_t desc_str[33];
@@ -131,7 +131,7 @@ void tud_msc_inquiry_cb(uint8_t lun, uint8_t vendor_id[8], uint8_t product_id[16
     memset(product_id, ' ', 16);
     memset(product_rev, ' ', 4);
     memcpy(vendor_id, "PoV", 3);
-    memcpy(product_id, "WAND", 4);
+    memcpy(product_id, "CANDYCANE", 9);
     memcpy(product_rev, "1.0", 3);
 }
 

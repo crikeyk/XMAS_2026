@@ -1,7 +1,6 @@
 #include "accel.h"
 #include "content.h"
 #include "flash_disk.h"
-#include "int_test.h"
 #include "leds.h"
 #include "log.h"
 #include "report.h"
@@ -11,7 +10,6 @@
 #include "usb_app.h"
 
 #include "bsp/board_api.h"
-#include "hardware/powman.h"
 #include "pico/bootrom.h"
 #include "pico/stdlib.h"
 
@@ -57,8 +55,9 @@ static void apply_files(void) {
     g_settings.warnings = 0;
     settings_defaults(&g_settings);
     g_settings.warn = warn_cb;
-    if (g_loaded.have_settings) settings_parse(&g_settings, g_loaded.settings);
+    if (g_loaded.have_settings) settings_parse(&g_settings, g_loaded.settings, "settings.txt");
     else pov_log("POV> no settings.txt found, using defaults");
+    if (g_loaded.have_advanced) settings_parse(&g_settings, g_loaded.advanced, "advanced.txt");
     const char *msg = g_loaded.have_message ? g_loaded.message : "";
     const uint8_t *bmp = g_loaded.have_bmp ? g_loaded.bmp : NULL;
     frames_build(&g_settings, msg, bmp, g_loaded.bmp_len, &g_frames);
@@ -70,7 +69,7 @@ static void measure_gravity(double *g_out, double *bias_out) {
     double t0 = pov_now();
     double sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, szz = 0;
     int cnt = 0;
-    while (pov_now() - t0 < 0.5) {
+    while (pov_now() - t0 < 0.04) {
         int x, y, z;
         accel_xyz_counts(&x, &y, &z);
         sx += x; sy += y; sz += z;
@@ -96,14 +95,17 @@ static void measure_gravity(double *g_out, double *bias_out) {
     } else if (norm > 5) {
         note = "NOMINAL (the board was moving at startup - keep it still after saving)";
     }
+    double rest = g_settings.axis == 1 ? my : (g_settings.axis == 2 ? mz : mx);
     *g_out = g;
-    *bias_out = g_settings.sign * mx * g;
-    pov_log("POV> ready (v9). range +/-16 g, %.2f mg/count (%s). resting x %+.3f g. Wave it briskly, left and right.",
-            g * 1000.0, note, *bias_out);
+    *bias_out = g_settings.sign * g_settings.axis_sign * rest * g;
+    pov_log("POV> ready. axis %c%c  range +/-16 g, %.2f mg/count (%s). resting swing %+.3f g. Wave it briskly, left and right.",
+            g_settings.axis_sign < 0 ? '-' : '+', "xyz"[g_settings.axis], g * 1000.0, note, *bias_out);
 }
 
 int main(void) {
+    stay_awake_init();
     board_init();
+    stay_awake_set(1);
     leds_init();
     accel_init();
 
@@ -138,32 +140,22 @@ int main(void) {
     }
 
     usb_init();
-    if (g_settings.int_test) int_test_run();
+    if (g_settings.int_test)
+        pov_log("POV> INT_TEST is not used on this board. INT2 switches the battery, it is not a pin.");
 
-    int instant = sleep_was_instant();
-    int woke = sleep_woke();
     double g = 0.008, bias = 0;
     measure_gravity(&g, &bias);
     memset(&g_track, 0, sizeof g_track);
     tracker_init(&g_track, &g_settings, &g_frames, pov_now(), bias, g);
 
-    pov_log("POV> boot pwrup 0x%02lx had_pd %d woke %d instant %d",
-            (unsigned long)(powman_hw->last_swcore_pwrup & 0x7fu),
-            (powman_hw->chip_reset & POWMAN_CHIP_RESET_HAD_SWCORE_PD_BITS) ? 1 : 0,
-            woke, instant);
-    if (instant)
-        pov_log("POV> woke very soon after sleep");
-    else if (woke)
-        pov_log("POV> woke on INT1 (GPIO23)");
     if (g_settings.sleep_on) {
         wake_int_setup(g_settings.wake_g);
-        pov_log("POV> sleep ON (pstate): lights out after %.1f s still, wake on INT1 high at %.3f g. A computer with the drive open keeps the chip awake.",
+        pov_log("POV> sleep ON: lights out after %.1f s still. On battery the rail drops; motion drives INT2 low (%.3f g).",
                 g_settings.sleep_s, wake_g_actual(g_settings.wake_g));
     }
 
     double t_rd = pov_now();
     double sleep_fail_until = -1.0;
-    int lights_out = 0;
     int shown = -1;
 
     while (1) {
@@ -171,7 +163,8 @@ int main(void) {
         pov_log_flush();
         double now = pov_now();
         if (now - t_rd >= 0.0025) {
-            double xr = accel_x_counts() * g_track.g_per_count;
+            int counts = accel_axis_counts(g_settings.axis);
+            double xr = counts * g_settings.axis_sign * g_track.g_per_count;
             now = pov_now();
             tracker_on_sample(&g_track, now, xr);
             t_rd = now;
@@ -186,32 +179,17 @@ int main(void) {
         int idle = g_settings.sleep_on && !g_track.locked && !g_track.sess_active &&
                    (now - g_track.last_motion > g_settings.sleep_s);
         if (idle && now >= sleep_fail_until) {
-            if (usb_host_connected()) {
-                lights_out = 1;
-            } else {
-                pov_log("POV> powering the chip off (powman) after %.1f s idle. Wake = INT1 (GPIO23) high, threshold %.3f g",
-                        g_settings.sleep_s, wake_g_actual(g_settings.wake_g));
-                pov_log_flush();
-                int rc = sleep_enter(g_settings.wake_g);
-                if (rc == 0) {
-                    pov_log("POV> woke on INT1 (GPIO23), core was still on");
-                    memset(&g_track, 0, sizeof g_track);
-                    tracker_init(&g_track, &g_settings, &g_frames, pov_now(), bias, g);
-                    if (g_settings.sleep_on) wake_int_setup(g_settings.wake_g);
-                } else {
-                    pov_log("POV> PROBLEM: sleep did not start (%d). Will retry in 10 s", rc);
-                    sleep_fail_until = pov_now() + 10.0;
-                }
-                lights_out = 0;
-                t_rd = pov_now();
-                now = t_rd;
-            }
-        } else if (!idle) {
-            lights_out = 0;
+            int rc = sleep_enter(g_settings.wake_g);
+            if (rc != 0) sleep_fail_until = pov_now() + 30.0;
+            memset(&g_track, 0, sizeof g_track);
+            tracker_init(&g_track, &g_settings, &g_frames, pov_now(), bias, g);
+            if (g_settings.sleep_on) wake_int_setup(g_settings.wake_g);
+            t_rd = pov_now();
+            now = t_rd;
+            shown = -1;
         }
-        if (lights_out) mask = 0;
         if (mask != shown) {
-            leds_put((uint16_t)mask);
+            leds_put((uint32_t)mask);
             shown = mask;
         }
         if (flash_disk_host_idle(500)) {
@@ -222,7 +200,6 @@ int main(void) {
             tracker_init(&g_track, &g_settings, &g_frames, pov_now(), bias, g);
             if (g_settings.sleep_on) wake_int_setup(g_settings.wake_g);
             t_rd = pov_now();
-            lights_out = 0;
             shown = -1;
         }
         if (!g_track.locked) sleep_us(200);

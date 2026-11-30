@@ -1,21 +1,27 @@
-# PoV wand - code.py   (v8: v7 + sleep when idle, wake on motion via the accelerometer INT1 pin)
+# PoV wand - code.py   (v9: XMAS_2026 board. 20 LEDs, LED0 = top. Battery sleep cuts the rail.)
 # Most people never need to open this file. To change what the wand shows, edit:
 #     message.txt   (the words)      settings.txt   (options)      image.bmp   (a picture)
+#
+# First hardware act is STAY_AWAKE. On battery, INT2 low is the only thing holding
+# the rail up until this pin is driven, and clearing the accelerometer latch before
+# that drops the power.
+import board, digitalio, busio
+stay = digitalio.DigitalInOut(board.GP21)   # STAY_AWAKE: high turns Q4 on and holds INT2 low
+stay.direction = digitalio.Direction.OUTPUT
+stay.value = True
+
 import time, math, struct, gc
-HAVE_ALARM = False
-import digitalio, microcontroller
-INT1_PIN = microcontroller.pin.GPIO23    # SC7A20 INT1
-ALARM_ERR = ""
-try:
-    import alarm
-    HAVE_ALARM = True
-except ImportError as e:
-    HAVE_ALARM = False
-    ALARM_ERR = "import failed: %s" % e
+import microcontroller
+INT1_PIN = microcontroller.pin.GPIO23    # SC7A20 INT1 (monitor only; INT2 is the power gate, not a GPIO)
 from leds import Leds
 from accel import Accel
 
-leds = Leds("gpio")     # must be created before Accel (frees the SPI pins)
+N_LED = 20
+LED_MASK = (1 << N_LED) - 1
+TOP_HALF = (1 << (N_LED // 2)) - 1          # LEDs 0..9, the top half
+BOT_HALF = LED_MASK ^ TOP_HALF              # LEDs 10..19, the bottom half
+
+leds = Leds()
 acc = Accel()
 
 RANGE_G = 16            # accelerometer range: 2, 4, 8 or 16 (g)
@@ -38,17 +44,17 @@ READ_S = 0.0025     # read the accelerometer every 2.5 ms (it updates at 400 Hz)
 PITCH_TEXT = 0.055  # width of one text column, as a fraction of the half-swing
 PITCH_IMG = 0.075   # width of one picture column
 
-# ---------------- sleep / wake (v8) ----------------
-# Confirmed on this wand with int_test.py, Nov 2026:
-#  1. INT1 (GPIO23) is push-pull and active HIGH (CTRL_REG6 H_LACTIVE = 0). If a board is
-#     really active low, set INT_ACTIVE_HIGH = False (that sets H_LACTIVE = 1 and flips the wake level).
-#  2. The interrupt is latched: INT1 stays active until INT1_SOURCE (0x31) is read.
-#  3. The comparator looks at the high-passed signal (gravity removed), X or Y or Z high (OR).
-#     Low events are true at rest and would fire constantly, so they stay off.
-#  4. INT1 has no external pull and is driven both ways, so the wake pin uses no pull.
-INT_ACTIVE_HIGH = True
-MOTION_G = 0.25     # g, de-biased x beyond this counts as "motion" while awake (resets the idle timer)
-SLEEP_RETRY_S = 10.0   # after a failed or instant sleep, wait this long before trying again
+# ---------------- sleep / wake (v9, battery rail) ----------------
+# Q3 (PMOS) connects the battery to the micro when its gate (the INT2 net) is low.
+# At rest INT2 is driven high, so the rail is off. Motion drives INT2 low and the
+# micro boots. Q4, gated by STAY_AWAKE (GP21, active high), pulls that same net low
+# so the rail stays up while we clear or reprogram the accelerometer.
+# USB feeds the rail through D17, so dropping STAY_AWAKE on USB does not power off.
+# INT2 itself is not wired to a GPIO. While the micro is on, INT1 (GP23) shows the
+# same interrupt. It is turned off before the rail drops, because an idle active-low
+# INT1 sits high and would feed the unpowered chip through R11.
+MOTION_G = 0.25     # g, de-biased swing axis beyond this counts as "motion" while awake
+SLEEP_RETRY_S = 30.0   # USB holds the rail: don't hammer the sleep attempt
 
 # ---------------- settings.txt (defaults; the file overrides them) ----------------
 SHOW = "text"       # text | image | both
@@ -57,19 +63,21 @@ STRETCH = 1.0       # make everything wider (>1) or narrower (<1)
 LIT = "dark"        # image: which pixels light up: dark | light
 PASSES = "both"     # both | right | left
 FLIP_VERTICAL = False
-SIGN = 1            # 1 or -1 : flips left/right
+SIGN = 1            # extra left/right flip, 1 or -1, on top of AXIS
+AXIS = "-x"         # swing axis: +x -x +y -y +z -z. See settings.txt.
 SHIFT_MS = 6.0      # timing nudge, milliseconds. Positive = draw later in the swing
 CALIBRATE = False   # True = three bars, top half one way and bottom half the other
 ANCHOR = "peaks"    # auto | zero | peaks   (which swing event keeps time)
 WIDTH = 60          # percent of the full swing the display uses (the ends are squashed)
-SHAPE = 0.0         # kept for old files. v7 always draws a sine; this no longer moves the picture
+SHAPE = 1.0         # 0 = sine, fast through the middle. 1 = constant speed while the word is drawn
 DEBUG = False       # True = print a run report after you stop swinging
 EDGE_FLASH = 0.0    # 0 = off. 0.04 = flash every LED at each extreme
 SLEEP = True        # sleep after SLEEP_S seconds with no motion, wake when the wand is moved
 SLEEP_S = 3.0       # seconds of no motion before sleeping
-SLEEP_MODE = "light"   # light | deep | soft. soft = poll the sensor over SPI (used automatically when the firmware has no alarm module)
+SLEEP_MODE = "light"   # kept so old settings files still load; this board always cuts the rail
 WAKE_G = 0.25       # g, how hard a nudge wakes it (steps of 0.128 g at +/-16 g, so 0.13, 0.26, 0.38 ...)
-INT_TEST = False    # True = run int_test.py at boot (INT1/INT2 polarity + drive check), then carry on. Set back to no after.
+INT_TEST = False    # ignored: INT2 is the power gate, not a pin we can probe from here
+ORIENT_LOG = False  # temporary: print x y z and light whichever axis is moving
 
 warnings = 0
 
@@ -82,9 +90,9 @@ def yes(v):
     return v.strip().lower() in ("yes", "y", "true", "on", "1")
 
 def load_settings():
-    global SHOW, SECONDS, STRETCH, LIT, PASSES, FLIP_VERTICAL, SIGN, SHIFT_MS
+    global SHOW, SECONDS, STRETCH, LIT, PASSES, FLIP_VERTICAL, SIGN, AXIS, SHIFT_MS
     global CALIBRATE, ANCHOR, SHAPE, DEBUG, EDGE_FLASH, WIDTH
-    global SLEEP, SLEEP_S, SLEEP_MODE, WAKE_G, INT_TEST
+    global SLEEP, SLEEP_S, SLEEP_MODE, WAKE_G, INT_TEST, ORIENT_LOG
     try:
         with open("/settings.txt") as f:
             lines = f.read().split("\n")
@@ -126,6 +134,10 @@ def load_settings():
                 FLIP_VERTICAL = yes(v)
             elif k == "SIGN":
                 SIGN = -1 if float(v) < 0 else 1
+            elif k == "AXIS":
+                if lv not in ("+x", "-x", "+y", "-y", "+z", "-z", "x", "y", "z"):
+                    raise ValueError("use +x, -x, +y, -y, +z or -z")
+                AXIS = lv if lv[0] in "+-" else ("+" + lv)
             elif k == "SHIFT_MS":
                 SHIFT_MS = float(v)
             elif k == "CALIBRATE":
@@ -154,6 +166,8 @@ def load_settings():
                 WAKE_G = max(0.1, min(8.0, float(v)))
             elif k == "INT_TEST":
                 INT_TEST = yes(v)
+            elif k == "ORIENT_LOG":
+                ORIENT_LOG = yes(v)
             else:
                 warn("settings.txt line %d: unknown setting '%s'" % (n + 1, k))
         except ValueError as e:
@@ -162,6 +176,8 @@ def load_settings():
 load_settings()
 TRACE = DEBUG
 PASS_DIR = 1 if PASSES == "right" else (-1 if PASSES == "left" else 0)
+AXIS_SIGN = -1 if AXIS[0] == "-" else 1
+AXIS_NAME = AXIS[-1]
 
 # ---------------- font: 5x7, bit0 = top row ----------------
 FONT = {
@@ -186,11 +202,11 @@ FONT = {
  "9":(0x06,0x49,0x49,0x29,0x1E),
 }
 
-def rev16(m):
+def rev_bits(m, n=N_LED):
     r = 0
-    for i in range(16):
+    for i in range(n):
         if (m >> i) & 1:
-            r |= 1 << (15 - i)
+            r |= 1 << (n - 1 - i)
     return r
 
 def line_columns(txt):                   # one line of text -> list of 7-bit font columns
@@ -221,12 +237,12 @@ def build_text_frame(raw):
             m = 0
             for r in range(7):
                 if (b >> r) & 1:
-                    if len(cl) == 1:     # one line: full height, each font row is 2 LEDs
-                        m |= 3 << (13 - 2 * r)
-                    elif li == 0:        # two lines: top line uses LEDs 9..15
-                        m |= 1 << (15 - r)
-                    else:                # bottom line uses LEDs 0..6
-                        m |= 1 << (6 - r)
+                    if len(cl) == 1:     # one line: each font row is 2 LEDs, centred on the 20
+                        m |= 3 << (3 + 2 * r)
+                    elif li == 0:        # two lines: top line uses LEDs 0..6 (LED0 is the top)
+                        m |= 1 << r
+                    else:                # bottom line uses LEDs 13..19
+                        m |= 1 << (13 + r)
             masks[off + i] |= m
     return masks, PITCH_TEXT
 
@@ -256,8 +272,8 @@ def load_bmp(path):
                 b_, g_, r_ = praw[4 * i], praw[4 * i + 1], praw[4 * i + 2]
                 pal.append((r_ * 30 + g_ * 59 + b_ * 11) // 100)
         row_bytes = ((w * bpp + 31) // 32) * 4
-        # sample the picture down/up to 16 rows (keeping its shape)
-        out_h = 16
+        # sample the picture down/up to one row per LED (keeping its shape)
+        out_h = N_LED
         out_w = max(1, (w * out_h + h // 2) // h) if h != out_h else w
         if out_w > 256:
             out_w = 256
@@ -284,7 +300,7 @@ def load_bmp(path):
                     lum = (row[o + 2] * 30 + row[o + 1] * 59 + row[o] * 11) // 100
                 on = (lum < 128) if LIT == "dark" else (lum >= 128)
                 if on:
-                    cols[c] |= 1 << (15 - r)       # row 0 is the top LED (15)
+                    cols[c] |= 1 << r              # row 0 is the top LED (0)
         return cols
 
 def build_frames():
@@ -317,7 +333,7 @@ def build_frames():
     out = []
     for masks, pitch in frames:
         if FLIP_VERTICAL:
-            masks = [rev16(m) for m in masks]
+            masks = [rev_bits(m) for m in masks]
         n = len(masks)
         half = n * pitch * STRETCH / 2
         if half > WIDTH / 100.0:
@@ -344,7 +360,7 @@ def wrap(e):                         # wrap an angle into -pi..pi
 
 shape_eff = SHAPE if SHAPE >= 0.0 else 0.0
 
-def swing_pos(ph):                   # unused by v7. The picture is always -cos(phase)
+def swing_pos(ph):                   # -1 = left extreme, +1 = right extreme
     p = -math.cos(ph)
     if shape_eff > 0.02:
         u = ph % TWO_PI
@@ -354,7 +370,7 @@ def swing_pos(ph):                   # unused by v7. The picture is always -cos(
     return p
 
 # ---------------- fast LED + accel access (uses the lib objects, without their overhead) ----------------
-cath = leds._cath                    # the 16 cathode pins created by Leds("gpio")
+led_pins = leds._pins               # LED i, HIGH = on. bit 0 = top = LED0
 shown = 0
 
 def put(mask):                       # only touch the pins that change
@@ -363,7 +379,7 @@ def put(mask):                       # only touch the pins that change
     i = 0
     while dif:
         if dif & 1:
-            cath[i].value = not ((mask >> i) & 1)
+            led_pins[i].value = bool((mask >> i) & 1)
         dif >>= 1
         i += 1
     shown = mask
@@ -381,13 +397,6 @@ def _s16(lo, hi):
         v -= 65536
     return v >> 4                    # 12-bit count
 
-def read_x():                        # x acceleration in g
-    _cs.value = False
-    _spi.write(_cmd)
-    _spi.readinto(_buf)
-    _cs.value = True
-    return _s16(_buf[0], _buf[1]) * G
-
 def read_xyz_counts():
     _cs.value = False
     _spi.write(_cmd)
@@ -395,12 +404,15 @@ def read_xyz_counts():
     _cs.value = True
     return _s16(_buf6[0], _buf6[1]), _s16(_buf6[2], _buf6[3]), _s16(_buf6[4], _buf6[5])
 
-# ---------------- sleep / wake (v8) ----------------
+def read_x():                        # swing-axis acceleration in g, AXIS sign applied
+    c = read_xyz_counts()
+    v = c[0] if AXIS_NAME == "x" else (c[1] if AXIS_NAME == "y" else c[2])
+    return v * AXIS_SIGN * G
+
+# ---------------- sleep / wake (v9) ----------------
 _buf1 = bytearray(1)
 WAKE_THS = max(1, min(127, int(WAKE_G * 1000.0 / (8 * RANGE_G) + 0.5)))   # INT1_THS LSB = 8 mg * RANGE_G
 WAKE_G_ACTUAL = WAKE_THS * 8 * RANGE_G / 1000.0
-SLEEP_HOW = SLEEP_MODE if (HAVE_ALARM and SLEEP_MODE != "soft") else "soft"   # no alarm module -> soft sleep
-SOFT_POLL_S = 0.02               # soft sleep: look at the sensor every 20 ms
 last_wake_why = ""
 
 def read_reg(reg):
@@ -410,88 +422,115 @@ def read_reg(reg):
     _cs.value = True
     return _buf1[0]
 
-def setup_wake_int():
-    """Program the accelerometer's motion interrupt. Only drives the INT1 pin; x/y/z readings are unchanged."""
-    acc._write(0x21, 0x01)       # CTRL_REG2: HPIS1 = high-pass filter feeds INT1 only (FDS = 0, so readings stay unfiltered)
-    acc._write(0x24, 0x08)       # CTRL_REG5: LIR_INT1 = latch INT1 until INT1_SOURCE is read
-    acc._write(0x25, 0x00 if INT_ACTIVE_HIGH else 0x02)   # CTRL_REG6: H_LACTIVE
-    acc._write(0x32, WAKE_THS)   # INT1_THS
-    acc._write(0x33, 1)          # INT1_DURATION: 1 sample (2.5 ms at 400 Hz)
-    acc._write(0x30, 0x2A)       # INT1_CFG: OR of X-high, Y-high, Z-high
-    acc._write(0x22, 0x40)       # CTRL_REG3: I1_AOI1 routes the interrupt to INT1 (last, so the pin goes live fully configured)
+def setup_wake_int(low_power=False):
+    """Motion interrupt on INT2, active low, latched.
 
-def int1_active():
-    try:
-        p = digitalio.DigitalInOut(INT1_PIN)
-        p.switch_to_input(pull=None)
-        v = p.value
-        p.deinit()
-    except (ValueError, RuntimeError):       # pin still held by an old alarm: treat as idle, the instant-wake check catches problems
-        return False
-    return v == INT_ACTIVE_HIGH
+    Idle (no motion) drives INT2 high, which turns the battery rail off once
+    STAY_AWAKE is released. Motion drives INT2 low and holds it there until
+    INT1_SOURCE is read, which is what keeps the rail up through boot.
+    INT1 is not driven while the rail is off. It is push-pull and shares the
+    active-low polarity, so an idle interrupt sits high, and through R11 (10k)
+    that high feeds GP23 of the unpowered micro and holds the rail up.
+    """
+    acc._write(0x21, 0x01)       # CTRL_REG2: high-pass into the INT1 comparator only
+    acc._write(0x24, 0x0A)       # CTRL_REG5: latch INT1 and INT2 until the source is read
+    acc._write(0x32, WAKE_THS)   # INT1_THS
+    acc._write(0x33, 0 if low_power else 1)
+    acc._write(0x30, 0x2A)       # INT1_CFG: OR of X-high, Y-high, Z-high
+    acc._write(0x22, 0x00 if low_power else 0x40)  # INT1 pin only while we are powered
+    acc._write(0x25, 0x42)       # CTRL_REG6: route IA1 to INT2, active low (last, pin goes live configured)
+    if low_power:
+        # Datasheet low-power current (10 µA at 100 Hz, down to 2 µA at 1 Hz) only applies
+        # with high-res off, and this part keeps the old rate unless it is powered down first.
+        acc._write(0x1F, 0x00)   # temperature sensor off
+        acc._write(0x20, 0x00)   # power down
+        time.sleep(0.05)
+        acc._write(0x23, 0x80 | ({2: 0, 4: 1, 8: 2, 16: 3}[RANGE_G] << 4))  # BDU, no high-res
+        acc._write(0x21, 0x01)   # high-pass again, in case power-down cleared it
+        acc._write(0x32, WAKE_THS)
+        acc._write(0x20, 0x2F)   # 10 Hz, low-power, X/Y/Z. Interrupt still runs. A few µA.
+
+def int_source_idle():
+    """True when the motion interrupt is not latched. Reading the source clears it."""
+    src = read_reg(0x31)         # INT1_SOURCE
+    read_reg(0x35)               # INT2_SOURCE, in case that latch is the one holding the pin
+    return (src & 0x40) == 0
 
 def arm_wake():
-    """Re-seed the high-pass filter and clear the latch. True when INT1 is idle."""
-    for _ in range(6):
-        read_reg(0x26)           # REFERENCE: reading it resets the filter to the current (resting) reading
-        time.sleep(0.02)
-        read_reg(0x31)           # INT1_SOURCE: reading it clears the latch
-        time.sleep(0.002)
-        if not int1_active():
-            return True
+    """Re-seed the high-pass filter and clear the latch. True when the interrupt is idle."""
+    for _ in range(8):
+        read_reg(0x26)           # REFERENCE: resets the filter to the current reading
+        time.sleep(0.03)
+        if int_source_idle():
+            time.sleep(0.08)     # the pin blips again about 50 ms after a clear
+            if int_source_idle():
+                return True
     return False
 
-def make_alarm():
-    try:                         # level alarm first: INT1 is latched, so it stays active until we clear it
-        return alarm.pin.PinAlarm(pin=INT1_PIN, value=INT_ACTIVE_HIGH, edge=False, pull=False)
-    except (NotImplementedError, ValueError, RuntimeError):
-        return alarm.pin.PinAlarm(pin=INT1_PIN, value=INT_ACTIVE_HIGH, edge=True, pull=False)
+def park_spi():
+    """Freeze the bus before the rail drops.
 
-def soft_sleep():
-    global last_wake_why
-    put(0)
-    pin = digitalio.DigitalInOut(INT1_PIN)
-    pin.switch_to_input(pull=None)           # push-pull output, no pull needed
+    Chip-select is gated by the rail. If it falls while the clock still moves,
+    the dying micro writes a new mode into the accelerometer and the 10 Hz
+    low-power setting is gone by the time the current is measured.
+    """
+    acc._cs.value = True
     try:
-        ok = False
-        for _ in range(6):
-            read_reg(0x26); time.sleep(0.02)     # reset high-pass filter
-            read_reg(0x31); time.sleep(0.005)    # clear the latch
-            if pin.value != INT_ACTIVE_HIGH:
-                ok = True
-                break
-        if not ok:
-            print("POV> PROBLEM: INT1 (GPIO23) stuck active; not sleeping")
-            return False
-        print("POV> sleeping (soft, sampling GPIO23)")
-        while True:
-            time.sleep(SOFT_POLL_S)
-            if pin.value == INT_ACTIVE_HIGH:
-                last_wake_why = "GPIO23 active"
-                return True
-    finally:
-        pin.deinit()
+        acc._spi.unlock()
+    except Exception:
+        pass
+    acc._spi.deinit()
+    sck = digitalio.DigitalInOut(board.GP22)
+    sck.direction = digitalio.Direction.OUTPUT
+    sck.value = True             # SPI mode 3 idles the clock high
+    mosi = digitalio.DigitalInOut(board.GP19)
+    mosi.direction = digitalio.Direction.OUTPUT
+    mosi.value = False
+    return sck, mosi
+
+def unpark_spi(held):
+    global _spi
+    for p in held:
+        p.deinit()
+    acc._spi = busio.SPI(board.GP22, MOSI=board.GP19, MISO=board.GP20)
+    while not acc._spi.try_lock():
+        pass
+    acc._spi.configure(baudrate=1_000_000, polarity=1, phase=1)
+    _spi = acc._spi          # read_xyz_counts keeps its own reference
 
 def sleep_now():
-    """True if we slept and woke again (light/soft sleep). Deep sleep never returns: the board reboots on wake."""
+    """Release the rail. On battery this does not return: INT2 high removes power.
+
+    On USB the diode holds the rail, so we take STAY_AWAKE back and report that.
+    STAY_AWAKE is high around every accelerometer write except the final release.
+    """
     global last_wake_why
-    if SLEEP_HOW == "soft":
-        return soft_sleep()
     put(0)
+    stay.value = True
+    setup_wake_int(low_power=True)
+    time.sleep(0.05)
     if not arm_wake():
-        print("POV> PROBLEM: INT1 (GPIO23) reads ACTIVE even after clearing it. Wrong polarity (INT_ACTIVE_HIGH)? "
-              "Not sleeping; will retry in %.0f s" % SLEEP_RETRY_S)
+        stay.value = True
+        print("POV> PROBLEM: motion interrupt still latched; not releasing the rail")
+        setup_wake_int(low_power=False)
+        acc._write(0x20, 0x77)
+        acc._write(0x23, 0x88 | ({2: 0, 4: 1, 8: 2, 16: 3}[RANGE_G] << 4))
         return False
-    pa = make_alarm()
-    print("POV> sleeping (%s) after %.1f s idle. Wake = INT1 (GPIO23) going %s, threshold %.3f g"
-          % (SLEEP_MODE, SLEEP_S, "HIGH" if INT_ACTIVE_HIGH else "LOW", WAKE_G_ACTUAL))
-    if SLEEP_MODE == "deep":
-        alarm.exit_and_deep_sleep_until_alarms(pa)
-    alarm.light_sleep_until_alarms(pa)
-    last_wake_why = "INT1 pin alarm"
-    pa = None
-    gc.collect()
-    return True
+    c1, c4 = read_reg(0x20), read_reg(0x23)
+    print("POV> sleep accel ctrl1=0x%02x ctrl4=0x%02x (10 Hz low-power is 0x2f, high-res off)" % (c1, c4))
+    print("POV> releasing stay-awake. On battery the rail drops (INT2 high). Wake = motion, INT2 low, threshold %.3f g"
+          % WAKE_G_ACTUAL)
+    held = park_spi()
+    stay.value = False           # Q4 off. INT2 high turns Q3 off. USB keeps us running.
+    time.sleep(0.15)
+    stay.value = True            # still here, so USB is holding the rail. Grab it before any more SPI.
+    unpark_spi(held)
+    last_wake_why = "USB held the rail"
+    setup_wake_int(low_power=False)
+    acc._write(0x20, 0x77)
+    acc._write(0x23, 0x88 | ({2: 0, 4: 1, 8: 2, 16: 3}[RANGE_G] << 4))
+    print("POV> still powered, so this is USB. Stay-awake is high again. Battery sleep was not tested.")
+    return False
 
 # ---------------- run statistics (printed as a report when you stop swinging) ----------------
 Ts = []; peaks = []; errs = []
@@ -597,23 +636,22 @@ def save_log(now):
     except OSError:
         pass
 
-# ---------------- optional hardware check of the INT1 / INT2 pins (settings.txt: INT_TEST = yes) ----------------
-if INT_TEST:
-    try:
-        import int_test
-        int_test.run(leds, acc)
-    except Exception as e:
-        print("INT> PROBLEM: int_test could not run (%s: %s)" % (type(e).__name__, e))
-    print("INT> test finished. Set INT_TEST = no in settings.txt, or it runs at every boot.")
+# ---------------- bring-up: talk to the accelerometer, then straight into the words ----------------
+def bringup():
+    who = read_reg(0x0F)
+    cx, cy, cz = read_xyz_counts()
+    print("POV> stay-awake high (GP21). accel who=0x%02x %s  counts x=%+d y=%+d z=%+d"
+          % (who, "OK" if who in (0x11, 0x33) else "PROBLEM", cx, cy, cz))
 
-# ---------------- startup: hold still for 0.5 s -> measure gravity (sets the scale) and resting x ----------------
+bringup()
+
+# ---------------- startup: a short gravity sample sets the scale and the resting swing axis ----------------
 NOMINAL = {2: 1.0, 4: 2.0, 8: 4.0, 16: 8.0}[RANGE_G] * 0.001     # high-res mg/count; +/-16 g is 8 (datasheet, measured ~7.7)
 t0 = time.monotonic()
 sx = sy = sz = 0
 sxx = syy = szz = 0
 cnt = 0
-woke = HAVE_ALARM and alarm.wake_alarm is not None   # True after a deep-sleep wake (board was moving: skip the gravity check)
-while not woke and time.monotonic() - t0 < 0.5:
+while time.monotonic() - t0 < 0.04:
     cx, cy, cz = read_xyz_counts()
     sx += cx; sy += cy; sz += cz
     sxx += cx * cx; syy += cy * cy; szz += cz * cz
@@ -624,7 +662,7 @@ mx = sx / cnt; my = sy / cnt; mz = sz / cnt
 norm = math.sqrt(mx * mx + my * my + mz * mz)
 jitter = math.sqrt(max(0.0, sxx / cnt - mx * mx) + max(0.0, syy / cnt - my * my) + max(0.0, szz / cnt - mz * mz))
 G = NOMINAL
-scale_note = "nominal (woke from deep sleep, no gravity check)" if woke else "nominal"
+scale_note = "nominal"
 if norm > 5 and jitter < 0.05 * norm:
     g_meas = 1.0 / norm
     if 0.0003 < g_meas < 0.05:                    # gravity is 1 g, so this is the real scale
@@ -634,17 +672,77 @@ if norm > 5 and jitter < 0.05 * norm:
         scale_note = "NOMINAL (gravity reading %.0f counts looked wrong)" % norm
 elif norm > 5:
     scale_note = "NOMINAL (the board was moving at startup - keep it still after saving)"
-bias = SIGN * mx * G
-print("POV> ready (v8). range +/-%d g, %.2f mg/count (%s). resting x %+.3f g. Wave it briskly, left and right."
-      % (RANGE_G, G * 1000, scale_note, bias))
-if SLEEP:
+rest_counts = mx if AXIS_NAME == "x" else (my if AXIS_NAME == "y" else mz)
+bias = SIGN * AXIS_SIGN * rest_counts * G
+print("POV> ready (v9). axis %s  range +/-%d g, %.2f mg/count (%s). resting swing %+.3f g."
+      % (AXIS, RANGE_G, G * 1000, scale_note, bias))
+print("POV> gravity counts x=%+.0f y=%+.0f z=%+.0f. Wave it briskly, left and right."
+      % (mx, my, mz))
+if SLEEP and not ORIENT_LOG:
     setup_wake_int()
-    if SLEEP_HOW == "soft":
-        print("POV> sleep ON (soft%s): LEDs off after %.1f s with no motion (|x| > %.2f g); watches GPIO23 every %.0f ms, wakes when INT1 goes active (%.2f g)"
-              % ("" if SLEEP_MODE == "soft" else ", " + ALARM_ERR, SLEEP_S, MOTION_G, SOFT_POLL_S * 1000, WAKE_G_ACTUAL))
-    else:
-        print("POV> sleep ON: %s sleep after %.1f s with no motion (|x| > %.2f g), wake on INT1 (GPIO23) active %s, threshold %.3f g"
-              % (SLEEP_HOW, SLEEP_S, MOTION_G, "HIGH" if INT_ACTIVE_HIGH else "LOW", WAKE_G_ACTUAL))
+    print("POV> sleep ON: lights out after %.1f s still. On battery, stay-awake drops and INT2 high cuts power; motion drives INT2 low (%.3f g). USB keeps the rail up."
+          % (SLEEP_S, WAKE_G_ACTUAL))
+
+def orient_log():
+    """Stream raw x, y, z in g. Top LEDs follow X, middle Y, bottom Z."""
+    print("ORIENT> logging raw g. Hold LED0 up, tip the top right, then left, then wave.")
+    t0 = time.monotonic()
+    mn = [99.0, 99.0, 99.0]
+    mxv = [-99.0, -99.0, -99.0]
+    ring = []
+    best = []
+    best_span = 0.0
+    next_print = t0
+    next_file = t0
+    while True:
+        cx, cy, cz = read_xyz_counts()
+        g = (cx * G, cy * G, cz * G)
+        now = time.monotonic()
+        for i in range(3):
+            if g[i] < mn[i]:
+                mn[i] = g[i]
+            if g[i] > mxv[i]:
+                mxv[i] = g[i]
+        ring.append((int((now - t0) * 1000), g[0], g[1], g[2]))
+        if len(ring) > 80:
+            ring.pop(0)
+        span = max(mxv[i] - mn[i] for i in range(3))
+        if len(ring) > 10 and span > best_span + 0.05:
+            best_span = span
+            best = ring[-40:]
+        dev = (abs(g[0]), abs(g[1]), abs(g[2]))
+        dom = 0
+        if dev[1] > dev[dom]:
+            dom = 1
+        if dev[2] > dev[dom]:
+            dom = 2
+        level = int(dev[dom] / 0.2)
+        if level > 6:
+            level = 6
+        mask = 0
+        start = (0, 7, 14)[dom]
+        for k in range(level):
+            mask |= 1 << (start + k)
+        put(mask)
+        if now >= next_print:
+            next_print = now + 0.05
+            print("O %d %+.3f %+.3f %+.3f" % (int((now - t0) * 1000), g[0], g[1], g[2]))
+        if now >= next_file:
+            next_file = now + 1.0
+            try:
+                with open("/orient.txt", "w") as f:
+                    f.write("span x %+.2f..%+.2f y %+.2f..%+.2f z %+.2f..%+.2f\n" % (
+                        mn[0], mxv[0], mn[1], mxv[1], mn[2], mxv[2]))
+                    f.write("now %+.3f %+.3f %+.3f\n" % g)
+                    f.write("best\n")
+                    for row in (best or ring[-20:]):
+                        f.write("%d %+.3f %+.3f %+.3f\n" % row)
+            except OSError:
+                pass
+        time.sleep(0.02)
+
+if ORIENT_LOG:
+    orient_log()
 
 t_ref = time.monotonic()
 
@@ -933,7 +1031,7 @@ while True:
             draw_w = w
             draw_t = t_phi
         ph = draw_phi + draw_w * (now - draw_t + SHIFT_MS / 1000.0)
-        pos = -math.cos(ph)
+        pos = swing_pos(ph)          # SHAPE 1 = equal time per column across the word
         direction = 1 if math.sin(ph) > 0.0 else -1
         if -HALF <= pos < HALF:
             if not pass_frozen:
@@ -945,11 +1043,11 @@ while True:
             # Three thin bars: left edge of the word, centre, right edge.
             # Moving right lights the top half. Moving left lights the bottom half.
             if abs(pos) < 0.03 or abs(pos - HALF) < 0.03 or abs(pos + HALF) < 0.03:
-                mask = 0xFF00 if math.sin(ph) > 0.0 else 0x00FF
+                mask = TOP_HALF if math.sin(ph) > 0.0 else BOT_HALF
         elif PASS_DIR and math.sin(ph) * PASS_DIR <= 0:
             pass                                 # wrong direction: stay dark
         elif EDGE_FLASH and (pos > EDGE_POS or pos < -EDGE_POS):
-            mask = 0xFFFF
+            mask = LED_MASK
         elif -HALF <= pos < HALF:
             col = int((pos / HALF + 1) * 0.5 * N)
             mask = COLS[col]
@@ -967,7 +1065,7 @@ while True:
         pass_frozen = False
         ph_ = now % 2.0                          # idle heartbeat: the bottom LED blinks (twice if a file had a problem)
         if ph_ < 0.04 or (warnings and 0.2 < ph_ < 0.24):
-            mask = 1
+            mask = 1 << (N_LED - 1)
     if col != last_col:
         if col >= 0:
             n_cols += 1

@@ -22,9 +22,9 @@ static char *read_all(const char *path, int *len_out) {
     return b;
 }
 
-static void dump_masks(const char *tag, const uint16_t *m, int n, double half) {
+static void dump_masks(const char *tag, const uint32_t *m, int n, double half) {
     printf("%s_N %d\n%s_HALF %.9f\n%s_MASKS", tag, n, tag, half, tag);
-    for (int i = 0; i < n; i++) printf("%s%04X", i ? "," : " ", m[i]);
+    for (int i = 0; i < n; i++) printf("%s%05X", i ? "," : " ", m[i]);
     printf("\n");
 }
 
@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     Settings s;
     memset(&s, 0, sizeof s);
     settings_defaults(&s);
-    settings_parse(&s, settings_txt);
+    settings_parse(&s, settings_txt, "settings.txt");
     printf("SHOW %d\nSECONDS %.6f\nSTRETCH %.6f\nLIT_DARK %d\nPASSES %d\nFLIP %d\nSIGN %d\n"
            "SHIFT %.6f\nCAL %d\nANCHOR %d\nWIDTH %.6f\nDEBUG %d\nSLEEP %d\nSLEEP_S %.6f\n"
            "WAKE %.6f\nINT_TEST %d\nWARNINGS %d\n",

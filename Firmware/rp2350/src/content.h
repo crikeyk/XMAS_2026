@@ -15,11 +15,13 @@ typedef struct Settings {
     int lit_dark;
     int passes;          /* 0 both, 1 right, -1 left */
     int flip;
-    int sign;            /* +1 or -1 */
+    int sign;            /* +1 or -1, extra mirror on top of the axis */
+    int axis;            /* 0 x, 1 y, 2 z */
+    int axis_sign;       /* +1 or -1 */
     double shift_ms;
     int calibrate;
     AnchorMode anchor;
-    double shape;        /* <0 means auto; the picture is still a sine */
+    double shape;        /* 0 sine, 1 constant speed across the word. <0 auto */
     double width;        /* percent */
     int debug;
     double edge_flash;
@@ -33,7 +35,7 @@ typedef struct Settings {
 } Settings;
 
 typedef struct Frames {
-    uint16_t cols[2][COL_CAP];
+    uint32_t cols[2][COL_CAP];
     int n[2];
     double half[2];
     int count;
@@ -42,7 +44,7 @@ typedef struct Frames {
 
 void settings_defaults(Settings *s);
 /* Parse the whole settings file. Bad lines warn and are skipped. */
-void settings_parse(Settings *s, const char *text);
+void settings_parse(Settings *s, const char *text, const char *filename);
 
 /* Build the column masks. bmp may be NULL when the picture is not needed. */
 void frames_build(Settings *s, const char *message, const uint8_t *bmp, int bmp_len, Frames *out);

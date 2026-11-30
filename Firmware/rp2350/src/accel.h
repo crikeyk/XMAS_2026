@@ -1,14 +1,24 @@
 #pragma once
 #include <stdint.h>
 
+void stay_awake_init(void);
+void stay_awake_set(int on);
+
 void accel_init(void);
 int accel_who(void);
 void accel_write(uint8_t reg, uint8_t val);
 uint8_t accel_read(uint8_t reg);
 int accel_x_counts(void);
 void accel_xyz_counts(int *x, int *y, int *z);
+/* axis 0/1/2 = x/y/z, raw counts, no sign applied. */
+int accel_axis_counts(int axis);
 /* Hold CS high. Do not gpio_init the SPI pins: that glitches CS. */
 void accel_pins_idle(void);
-/* 10 Hz low-power, duration 0. Interrupt still fires; ~4 µA instead of ~185 µA. */
-void accel_low_power_wake(void);
+/* Freeze SCK and MOSI with CS high so a dying rail cannot clock a new mode in. */
+void accel_park_bus(void);
+void accel_unpark_bus(void);
+/* 400 Hz high-res, the mode used while the wand is drawing. */
+void accel_run_mode(void);
+/* Motion interrupt on INT2, active low. low_power also drops to 10 Hz and leaves INT1 undriven. */
+void accel_wake_config(int threshold, int low_power);
 int accel_int1_high(void);

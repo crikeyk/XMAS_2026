@@ -24,21 +24,29 @@ LIT = dark
 # Only show while the wand moves one way?   both / right / left
 PASSES = both
 
-# Holding the wand upside down?   yes / no
+# Turn the picture upside down?   yes / no
+# Normal hold is LED0 (accelerometer end) at the top, so leave this at no.
 FLIP_VERTICAL = no
 
-# If words come out backwards, change this to -1
+# Which accelerometer axis is the left-right swing, and which way is positive.
+#    +x -x +y -y +z -z
+# Measured: with LED0 up and the LEDs facing you, +Y is up toward LED0 and
+# +X is to your right. +x wrote the word backwards, so the swing is -x.
+AXIS = -x
+
+# Extra left/right flip on top of AXIS. Leave at 1 unless AXIS is already right
+# and the words are still mirrored.
 SIGN = 1
 
-# Put the wand down and the lights go out. Pick it up, or give it a small shake, and it wakes.
-# SLEEP = no leaves it always on.
+# Put the wand down and, on battery, the power rail drops. A shake turns it back on.
+# The accelerometer stays powered. INT2 sits high while it is still (rail off) and
+# falls, and stays low, when any axis exceeds WAKE_G. That falling edge is what
+# brings the rail back; the program then grabs the keep-awake pin.
+# USB power holds the rail up, so unplug it to see the lights go out.
 # SLEEP_S is how many seconds it waits. WAKE_G is how hard a nudge has to be.
-# SLEEP_MODE: light or deep need newer firmware. This board watches the sensor pin instead (soft).
 SLEEP = yes
 SLEEP_S = 3
-SLEEP_MODE = light
 WAKE_G = 0.25
-INT_TEST = no
 
 # ---------------- setup / tuning (usually set once) ----------------
 
@@ -60,8 +68,10 @@ ANCHOR = peaks
 # slow and squashed, so only the middle is used. Lower = narrower and cleaner.
 WIDTH = 60
 
-# The picture is drawn as a smooth swing. Leave this at 0.
-SHAPE = 0
+# How the letters are spaced while they are being drawn.
+#    1 = constant speed (each part of the letter gets the same time)
+#    0 = smooth swing, faster through the middle of the word
+SHAPE = 1
 
 # yes = prints a report to the serial console after you stop. Leave off for normal use.
 DEBUG = no

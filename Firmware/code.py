@@ -1,3 +1,5 @@
+# Early single-file POV prototype. The canes run Firmware/rp2350.
+# CircuitPython bring-up is Firmware/archive/circuitpython.
 import time, math
 from leds import Leds
 from accel import Accel

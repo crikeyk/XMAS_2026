@@ -1,18 +1,60 @@
 # XMAS_2026
 
-Christmas 2026 persistence-of-vision display.
+Persistence-of-vision candy cane. An RP2354A swings a column of 20 LEDs, timed from an SC7A20 accelerometer. Hold it with the accelerometer end up: that end is LED0, and LED19 is the bottom of the cane.
 
-## Contents
+## What a wand runs
 
-- `PCB/` — KiCad project `XMAS_2026` (schematic and board)
-- `Firmware/` — wand firmware. The current program is the RP2350 C firmware in `Firmware/rp2350/`
+The firmware that ships is the bare-metal program in `Firmware/rp2350/`. Plugged into a computer, the cane shows up as a drive named **CANDYCANE**.
 
-## Origin
+- `message.txt` is the words. One line is large type. Two lines (the seed file is `MERRY` / `XMAS`) are two smaller rows.
+- `settings.txt` is the everyday file: what to show, width, which way a swing draws, upside down, mirrored words, and sleep.
+- `advanced.txt` is the tuning. The swing axis is `-x`, and letter spacing is constant speed (`SHAPE = 1`). Leave it alone unless the picture is wrong.
+- `README.txt` on the drive is the short guide for someone changing the words.
 
-Copied from [PoV_display_PoC](https://github.com/crikeyk/PoV_display_PoC) at `458e425`, then the KiCad project was renamed to `XMAS_2026`.
+On battery the cane powers off after about a second with no motion. A shake turns it back on. USB power holds the rail up, so sleep can only be seen with the cable unplugged. The micro asserts keep-awake (GP21) before it reconfigures the accelerometer. INT2 is the gate of the battery switch, not a GPIO.
 
-## Libraries
+A later UF2 update does not wipe the drive. The filesystem starts 1 MB into the flash. The first boot on a drive that is not already labeled CANDYCANE reformats it and writes the seed files, which replaces a CircuitPython volume.
 
-The handmade parts are in the private [kicad-library](https://github.com/crikeyk/kicad-library) repo: the `TLV74311PDBVR` symbol and the `BC-8200 AAA Battery clip` footprint. Clone it next to this project (`Documents/Code/kicad-library`) so `PCB/sym-lib-table` and `PCB/fp-lib-table` resolve `${KIPRJMOD}/../../kicad-library`.
+## Build and flash
+
+The CMake board is `pico2`. The boot ROM identifies itself as an RP2350 even on the RP2354.
+
+```sh
+export PICO_SDK_PATH=/path/to/pico-sdk
+cmake -G Ninja -DPICO_BOARD=pico2 -S Firmware/rp2350 -B Firmware/rp2350/build
+cmake --build Firmware/rp2350/build
+```
+
+Hold BOOTSEL while plugging the cane in, then copy `Firmware/rp2350/build/pov_wand.uf2` onto the `RP2350` drive. To program a pile of boards, run `Firmware/rp2350/tools/flash_bootsel_watch.py`. It copies that UF2 onto every board that enumerates in the bootloader, and it leaves a cane that is already running alone.
+
+## Pins
+
+| Function | Connection |
+| --- | --- |
+| LED0–LED15 | GP0–GP15, anode through 120 Ω, cathode to ground. High is on. |
+| LED16–LED18 | GP16–GP18, same drive. |
+| LED19 | GP25. |
+| Accelerometer SPI | MOSI GP19, MISO GP20, SCK GP22, CS GP24. Mode 3. `WHO_AM_I` is `0x11`. |
+| INT1 | GP23, through 10 kΩ. Monitor only. |
+| Keep-awake | GP21. High holds the battery rail on. |
+| INT2 | Not a GPIO. High turns the battery rail off. Motion drives it low. |
+
+The accelerometer's VDD and VDDIO are on the battery net, not on the switched 3.3 V rail. With no cells fitted, USB still makes the chip answer: SPI mode 3 holds SCK high, and that pin (plus chip-select, through Q1's body diode and the 10 kΩ pull to the battery) feeds the accelerometer through its clamp diodes. That path exists only while the micro is powered. It is not the sleep current.
+
+## CircuitPython
+
+`Firmware/archive/circuitpython/` is the v9 bring-up image, kept so it can be put back. `RESTORE.txt` there is the procedure. That image uses one `settings.txt`, sleeps after 3 seconds, and blinks the bottom LED while idle. The interpreter takes about a second and a half to reach the first letters. The wands do not ship with it.
+
+## Other firmware in the tree
+
+`Firmware/code.py`, `Firmware/tests/`, `Firmware/ch572/`, `Firmware/ball_gui.py`, and `Firmware/debug/` are earlier experiments from the shift-register proof of concept (16 LEDs, 74HC595s). They are not the cane.
+
+## Board
+
+`PCB/` is the KiCad project. Production outputs are in `PCB/production/`.
+
+The handmade parts live in the private [kicad-library](https://github.com/crikeyk/kicad-library) repo: the `TLV74311PDBVR` symbol and the `BC-8200 AAA Battery clip` footprint. Clone it next to this project so `PCB/sym-lib-table` and `PCB/fp-lib-table` resolve `${KIPRJMOD}/../../kicad-library`.
 
 The other symbols and footprints are the [JLCPCB KiCad library](https://github.com/CDFER/JLCPCB-Kicad-Library), installed through KiCad's Plugin and Content Manager. Use the 2026.08.08 package. The newer 2026.09.21 package is missing the generated parts.
+
+This tree started from [PoV_display_PoC](https://github.com/crikeyk/PoV_display_PoC) at `458e425`.

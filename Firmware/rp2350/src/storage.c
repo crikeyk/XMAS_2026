@@ -68,7 +68,7 @@ static int read_all(const char *name, void *buf, int cap) {
 static void seed_files(void) {
     for (unsigned i = 0; i < g_seed_count; i++)
         write_all(g_seed_files[i].name, g_seed_files[i].data, g_seed_files[i].len);
-    f_setlabel("0:WAND");
+    f_setlabel("0:CANDYCANE");
 }
 
 static int our_files_present(void) {
@@ -76,12 +76,12 @@ static int our_files_present(void) {
 }
 
 /* FatFs writes the type string as "FAT     " for both FAT12 and FAT16, so the
- * name is the keeper. The old CircuitPython volume was not called WAND. */
+ * name is the keeper. Anything not already called CANDYCANE is rebuilt. */
 static int drive_ready(void) {
     char label[16];
     memset(label, 0, sizeof label);
     if (f_getlabel("0:", label, 0) != FR_OK) return 0;
-    return strcmp(label, "WAND") == 0;
+    return strcmp(label, "CANDYCANE") == 0;
 }
 
 int storage_init(void) {
@@ -97,7 +97,7 @@ int storage_init(void) {
         ok = 0;
     }
     if (!ok) {
-        pov_log("POV> preparing the WAND drive");
+        pov_log("POV> preparing the CANDYCANE drive");
         MKFS_PARM opt;
         memset(&opt, 0, sizeof opt);
         opt.fmt = FM_FAT | FM_SFD;
@@ -112,10 +112,11 @@ int storage_init(void) {
             return 0;
         }
         seed_files();
-    } else if (!file_exists("blank_template.bmp")) {
+    } else {
         for (unsigned i = 0; i < g_seed_count; i++) {
-            if (!strcmp(g_seed_files[i].name, "blank_template.bmp"))
-                write_all(g_seed_files[i].name, g_seed_files[i].data, g_seed_files[i].len);
+            const char *name = g_seed_files[i].name;
+            if ((!strcmp(name, "blank_template.bmp") || !strcmp(name, "advanced.txt")) && !file_exists(name))
+                write_all(name, g_seed_files[i].data, g_seed_files[i].len);
         }
     }
     uint8_t kind[8];
@@ -140,6 +141,12 @@ int storage_load(Loaded *out) {
         out->settings[n] = 0;
         out->settings_len = n;
         out->have_settings = 1;
+    }
+    n = read_all("advanced.txt", out->advanced, SETTINGS_CAP - 1);
+    if (n >= 0) {
+        out->advanced[n] = 0;
+        out->advanced_len = n;
+        out->have_advanced = 1;
     }
     n = read_all("message.txt", out->message, MESSAGE_CAP - 1);
     if (n >= 0) {

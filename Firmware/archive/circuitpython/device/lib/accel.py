@@ -1,9 +1,9 @@
-"""SC7A20 accelerometer driver for the RP2350 PoV board (CircuitPython).
+"""SC7A20 accelerometer driver for the XMAS_2026 wand (CircuitPython).
 
-Uses hardware SPI on GP19(MOSI)/GP20(MISO)/GP22(SCK) with CS on GP24. These
-MOSI/SCK pins are shared with the 595s, which is harmless once Leds(method="gpio")
-has forced the anodes high: the accel's clocking only re-latches the same all-high
-595 frame. ALWAYS create Leds("gpio") BEFORE Accel() so the SPI pins are free.
+Hardware SPI on GP19 (MOSI) / GP20 (MISO) / GP22 (SCK), CS on GP24.
+INT1 is GP23. INT2 is not a GPIO: it gates the battery rail.
+Drive STAY_AWAKE (GP21) high before talking to the chip, or a battery-powered
+boot can collapse while the interrupt pin moves.
 
 SC7A20 is register-compatible with the ST LIS2DH (WHO_AM_I = 0x11).
 

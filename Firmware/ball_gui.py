@@ -3,16 +3,15 @@
 # requires-python = ">=3.9"
 # dependencies = ["pyserial", "matplotlib"]
 # ///
-"""Host GUI for the RP2350 "rolling ball" demo.
+"""Host GUI for the old 16-LED rolling-ball demo.
 
-Reads the CircuitPython USB-serial stream ("x,y,z,ball" lines emitted by
-code.py) and shows the 16-LED strip with the lit ball, plus live X/Y/Z and the
-roll-axis tilt. No mpremote / no board tooling needed - it just reads the
-CircuitPython console serial port.
+This is not the candy cane. The cane firmware does not emit these lines.
+Reads a CircuitPython USB-serial stream ("x,y,z,ball" lines) and shows the
+16-LED strip with the lit ball, plus live X/Y/Z and the roll-axis tilt.
 
 Run (uv handles deps):
-    uv run tools/ball_gui.py
-    uv run tools/ball_gui.py --port COM27
+    uv run Firmware/ball_gui.py
+    uv run Firmware/ball_gui.py --port COM27
 """
 import argparse
 import sys
