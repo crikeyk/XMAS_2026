@@ -7,16 +7,18 @@
 #define PI 3.14159265358979323846
 #define TWO_PI (2.0 * PI)
 #define THRESH 0.4
-#define KP 0.2
-#define KW 0.3
-#define KI 0.05
+#define KP 0.32
+#define KW 0.45
+#define KI 0.08
+#define DIR_ALPHA 0.4
+#define BIAS_RATE 1.5
 #define E_MAX 1.2
 #define OUT_MAX 2
 #define HOLD 2.5
 #define STOP_S 1.0
 #define PEAK_DROP 0.7
 #define MIN_HALF 0.04
-#define MAX_HALF 0.6
+#define MAX_HALF 1.2
 #define MOTION_G 0.25
 
 static double wrap_pi(double e) {
@@ -49,6 +51,12 @@ static double target_of(int ev) {
     return PI; /* -2 */
 }
 
+static double clamp_w(double w) {
+    if (w > PI / MIN_HALF) return PI / MIN_HALF;
+    if (w < PI / MAX_HALF) return PI / MAX_HALF;
+    return w;
+}
+
 static void reset_stats(Tracker *t) {
     t->n_stat = 0;
     t->n_locks = t->n_loops = t->n_cols = t->n_skips = 0;
@@ -69,16 +77,25 @@ static void handle_event(Tracker *t, double tc, int ev) {
     int accept = 1;
     double half = tc - t->t_last;
     double wm = 0;
-    if (t->ev_last != 0 && ev != t->ev_last && half >= MIN_HALF && half <= MAX_HALF)
+    int fin = -1;
+    double hnew = 0;
+    if (t->ev_last != 0 && ev != t->ev_last && half >= MIN_HALF && half <= MAX_HALF) {
         wm = PI / half;
+        fin = (ev == 2) ? 0 : 1;
+        hnew = t->half_dir[fin] + DIR_ALPHA * (half - t->half_dir[fin]);
+    }
     t->t_last = tc;
     t->ev_last = ev;
     if (t->locked) {
         double ph = t->phi + t->w * (tc - t->t_phi);
         double e0 = wrap_pi(target - ph);
         double wn = t->w;
-        if (wm && 0.5 * t->w < wm && wm < 2.0 * t->w)
-            wn = t->w + KW * (wm - t->w);
+        if (wm && fin >= 0) {
+            double other = t->half_dir[1 - fin];
+            double wc = TWO_PI / (hnew + other);
+            if (0.5 * t->w < wc && wc < 2.0 * t->w)
+                wn = t->w + KW * (wc - t->w);
+        }
         ph = t->phi + wn * (tc - t->t_phi);
         double e = wrap_pi(target - ph);
         if (e > E_MAX || e < -E_MAX) {
@@ -90,19 +107,24 @@ static void handle_event(Tracker *t, double tc, int ev) {
                 t->t_phi = tc;
                 t->t_c = tc;
                 t->d = ev;
-                if (wm) t->w = wm;
+                if (wm) {
+                    /* Both directions take the measured gap. Updating one side
+                     * leaves the other stuck and the shared clock never matches. */
+                    t->half_dir[0] = t->half_dir[1] = half;
+                    t->w = PI / half;
+                }
                 t->out_run = 0;
                 t->n_reacq++;
             }
         } else {
             t->out_run = 0;
             t->phi = wrap_tau(ph + KP * e);
-            t->w = wn + KI * e * wn / PI;
-            if (t->w > PI / MIN_HALF) t->w = PI / MIN_HALF;
-            else if (t->w < PI / MAX_HALF) t->w = PI / MAX_HALF;
+            t->w = clamp_w(wn + KI * e * wn / PI);
             t->t_phi = tc;
+            if (wm && fin >= 0) t->half_dir[fin] = hnew;
             if (t->n_stat < TR_STAT) {
-                t->ts_ms[t->n_stat] = PI / t->w * 1000.0;
+                double shown = (fin >= 0) ? t->half_dir[fin] : (PI / t->w);
+                t->ts_ms[t->n_stat] = shown * 1000.0;
                 t->err_ms[t->n_stat] = e0 / t->w * 1000.0;
                 t->peak_g[t->n_stat] = t->pk;
                 t->n_stat++;
@@ -115,6 +137,7 @@ static void handle_event(Tracker *t, double tc, int ev) {
             t->n_odd++;
             accept = 0;
         } else if (half < MAX_HALF) {
+            t->half_dir[0] = t->half_dir[1] = half;
             t->w = PI / half;
             t->phi = target;
             t->t_phi = tc;
@@ -163,13 +186,13 @@ void tracker_init(Tracker *t, const Settings *s, const Frames *frames, double no
     t->passes = s->passes;
     t->debug = s->debug;
     t->shift_s = s->shift_ms / 1000.0;
-    t->seconds = s->seconds > 0 ? s->seconds : 4.0;
     t->edge_flash = s->edge_flash;
     t->shape = s->shape;
     t->shape_eff = s->shape >= 0 ? s->shape : 0;
     t->width = s->width;
     t->frames = frames;
     t->w = PI / 0.15;
+    t->half_dir[0] = t->half_dir[1] = 0.15;
     t->draw_w = t->w;
     t->bias = bias;
     t->prev_t = now;
@@ -189,7 +212,7 @@ void tracker_on_sample(Tracker *t, double now, double xr) {
     }
     if (t->sess_active && fabs(xr) > t->xmax) t->xmax = fabs(xr);
     double x = xr * t->sign;
-    double rate = 0.3;
+    double rate = BIAS_RATE;
     if (!t->sess_active && fabs(x - t->bias) < 0.5 * THRESH) rate = 3.0;
     double dt = now - t->prev_t;
     double step = dt * rate;
@@ -282,7 +305,6 @@ void tracker_on_sample(Tracker *t, double now, double xr) {
 }
 
 int tracker_mask(Tracker *t, double now, int warnings) {
-    (void)warnings;
     if (t->locked && t->w > 0 && now - t->t_c > HOLD * PI / t->w) {
         t->locked = 0;
         t->n_to++;
@@ -302,40 +324,35 @@ int tracker_mask(Tracker *t, double now, int warnings) {
         t->ptrack = 0;
     }
     const Frames *fr = t->frames;
-    if (fr && fr->count > 1 && t->seconds > 0) {
-        int fi = (int)(now / t->seconds) % fr->count;
-        if (fi < 0) fi = 0;
-        if (fi != t->cur_frame) {
-            t->cur_frame = fi;
-            t->last_col = -1;
-        }
-    }
     int mask = 0;
     int col = -1;
     if (t->locked && fr && fr->count > 0) {
-        int fi = t->cur_frame;
-        if (fi < 0 || fi >= fr->count) fi = 0;
+        int fi = 0;
         int n = fr->n[fi];
         double half = fr->half[fi];
         const uint32_t *cols = fr->cols[fi];
-        if (!t->pass_frozen) {
-            t->draw_phi = t->phi;
-            t->draw_w = t->w;
-            t->draw_t = t->t_phi;
-        }
-        double ph = t->draw_phi + t->draw_w * (now - t->draw_t + t->shift_s);
+        double live_ph = t->phi + t->w * (now - t->t_phi + t->shift_s);
+        double ph = t->pass_frozen ? (t->draw_phi + t->draw_w * (now - t->draw_t)) : live_ph;
         double pos = swing_pos(ph, t->shape_eff);
         int direction = sin(ph) > 0 ? 1 : -1;
         if (half > 0 && pos >= -half && pos < half) {
-            if (!t->pass_frozen) t->pass_dir = direction;
+            if (!t->pass_frozen) {
+                t->pass_dir = direction;
+                t->draw_phi = ph;
+                t->draw_w = PI / t->half_dir[direction > 0 ? 1 : 0];
+                t->draw_t = now;
+            }
             t->pass_frozen = 1;
         } else if (t->pass_frozen && direction != t->pass_dir) {
             t->pass_frozen = 0;
+            ph = live_ph;
+            pos = swing_pos(ph, t->shape_eff);
+            direction = sin(ph) > 0 ? 1 : -1;
         }
         double edge_pos = cos(PI * t->edge_flash);
         if (t->calibrate) {
             if (fabs(pos) < 0.03 || fabs(pos - half) < 0.03 || fabs(pos + half) < 0.03)
-                mask = sin(ph) > 0 ? 0x3FF : 0xFFC00;   /* top half one way, bottom half the other */
+                mask = sin(ph) > 0 ? 0x3FF : 0xFFC00;
         } else if (t->passes && sin(ph) * t->passes <= 0) {
             mask = 0;
         } else if (t->edge_flash && (pos > edge_pos || pos < -edge_pos)) {
@@ -358,6 +375,10 @@ int tracker_mask(Tracker *t, double now, int warnings) {
         }
     } else {
         t->pass_frozen = 0;
+        double ph = fmod(now, 2.0);
+        if (ph < 0) ph += 2.0;
+        if (ph < 0.04 || (warnings && ph > 0.2 && ph < 0.24))
+            mask = 1u << 19;
     }
     if (col != t->last_col) {
         if (col >= 0) {

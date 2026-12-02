@@ -10,7 +10,7 @@ stay = digitalio.DigitalInOut(board.GP21)   # STAY_AWAKE: high turns Q4 on and h
 stay.direction = digitalio.Direction.OUTPUT
 stay.value = True
 
-import time, math, struct, gc
+import time, math, struct, gc, random, array
 import microcontroller
 INT1_PIN = microcontroller.pin.GPIO23    # SC7A20 INT1 (monitor only; INT2 is the power gate, not a GPIO)
 from leds import Leds
@@ -30,16 +30,18 @@ acc._write(0x23, 0x88 | ({2: 0, 4: 1, 8: 2, 16: 3}[RANGE_G] << 4))   # block upd
 
 # ---------------- options that are NOT in settings.txt (change here if you need to) ----------------
 THRESH = 0.4        # g, minimum peak for a swing to count (auto-rises to ~half your real peaks)
-KP = 0.2            # phase correction per turn. Slow on purpose: it settles over a few swings
-KW = 0.3            # how fast the pace follows the measured time between turns
-KI = 0.05           # extra speed correction from the phase error
+KP = 0.32           # phase correction per turn
+KW = 0.45           # how fast the pace follows the measured time between turns
+KI = 0.08           # extra speed correction from the phase error
 E_MAX = 1.2         # radians; events further off than this are ignored
 OUT_MAX = 2         # this many odd events in a row = believe the sensor and re-sync
 HOLD = 2.5          # half-swings to keep drawing with no valid event before giving up
 STOP_S = 1.0        # seconds of no swinging before the run report prints
+BIAS_RATE = 1.5     # /s; remove slow gravity/tilt drift without following a brisk swing
+DIR_ALPHA = 0.4     # learn each direction; tracking still uses one shared clock
 PEAK_DROP = 0.7     # a peak is "over" once the signal falls to 70% of it
-MIN_HALF = 0.04     # seconds; allowed half-swing range when first locking on
-MAX_HALF = 0.6
+MIN_HALF = 0.04     # seconds; fastest half-swing that can set the pace
+MAX_HALF = 1.2      # slowest half-swing. A relaxed wave is often past the old 0.6 s cap.
 READ_S = 0.0025     # read the accelerometer every 2.5 ms (it updates at 400 Hz)
 PITCH_TEXT = 0.055  # width of one text column, as a fraction of the half-swing
 PITCH_IMG = 0.075   # width of one picture column
@@ -57,8 +59,7 @@ MOTION_G = 0.25     # g, de-biased swing axis beyond this counts as "motion" whi
 SLEEP_RETRY_S = 30.0   # USB holds the rail: don't hammer the sleep attempt
 
 # ---------------- settings.txt (defaults; the file overrides them) ----------------
-SHOW = "text"       # text | image | both
-SECONDS = 4.0       # seconds per item when SHOW = both
+MODE = "text"       # text | image | ball | liquid | rain | twinkle | burst | off
 STRETCH = 1.0       # make everything wider (>1) or narrower (<1)
 LIT = "dark"        # image: which pixels light up: dark | light
 PASSES = "both"     # both | right | left
@@ -72,108 +73,122 @@ WIDTH = 60          # percent of the full swing the display uses (the ends are s
 SHAPE = 1.0         # 0 = sine, fast through the middle. 1 = constant speed while the word is drawn
 DEBUG = False       # True = print a run report after you stop swinging
 EDGE_FLASH = 0.0    # 0 = off. 0.04 = flash every LED at each extreme
-SLEEP = True        # sleep after SLEEP_S seconds with no motion, wake when the wand is moved
-SLEEP_S = 3.0       # seconds of no motion before sleeping
+SLEEP_S = 1.0       # seconds of no motion before text, image, ball and liquid sleep
+PLAY_S = 30.0       # rain and twinkle run this long from wake, then sleep
+BOUNCE = 0.6        # ball only. energy kept on a bounce: 0 sticks, 1 returns to the same height
 SLEEP_MODE = "light"   # kept so old settings files still load; this board always cuts the rail
 WAKE_G = 0.25       # g, how hard a nudge wakes it (steps of 0.128 g at +/-16 g, so 0.13, 0.26, 0.38 ...)
 INT_TEST = False    # ignored: INT2 is the power gate, not a pin we can probe from here
 ORIENT_LOG = False  # temporary: print x y z and light whichever axis is moving
 
 warnings = 0
+fault = None
 
-def warn(msg):
-    global warnings
+def fail(msg):
+    """A bad file. The main loop flashes every LED until it is fixed."""
+    global fault, warnings
     warnings += 1
-    print("POV> PROBLEM: " + msg)
+    if fault is None:
+        fault = msg
+        print("POV> FAULT: " + msg)
 
 def yes(v):
     return v.strip().lower() in ("yes", "y", "true", "on", "1")
 
 def load_settings():
-    global SHOW, SECONDS, STRETCH, LIT, PASSES, FLIP_VERTICAL, SIGN, AXIS, SHIFT_MS
+    global MODE, STRETCH, LIT, PASSES, FLIP_VERTICAL, SIGN, AXIS, SHIFT_MS
     global CALIBRATE, ANCHOR, SHAPE, DEBUG, EDGE_FLASH, WIDTH
-    global SLEEP, SLEEP_S, SLEEP_MODE, WAKE_G, INT_TEST, ORIENT_LOG
-    try:
-        with open("/settings.txt") as f:
-            lines = f.read().split("\n")
-    except OSError:
-        print("POV> no settings.txt found, using defaults")
-        return
-    except Exception as e:                   # e.g. saved in an odd text format
-        warn("settings.txt could not be read (%s) - save it as plain text (UTF-8 / ANSI)" % e)
-        return
-    for n, ln in enumerate(lines):
-        ln = ln.replace("﻿", "").split("#", 1)[0].strip()
-        if not ln:
-            continue
-        if "=" not in ln:
-            warn("settings.txt line %d has no '=' : %s" % (n + 1, ln))
-            continue
-        k, v = ln.split("=", 1)
-        k = k.strip().upper().replace(" ", "_")
-        v = v.strip()
-        lv = v.lower()
+    global SLEEP_S, SLEEP_MODE, WAKE_G, INT_TEST, ORIENT_LOG, BOUNCE
+    def take(path):
+        global MODE, STRETCH, LIT, PASSES, FLIP_VERTICAL, SIGN, AXIS, SHIFT_MS
+        global CALIBRATE, ANCHOR, SHAPE, DEBUG, EDGE_FLASH, WIDTH
+        global SLEEP_S, PLAY_S, SLEEP_MODE, WAKE_G, INT_TEST, ORIENT_LOG, BOUNCE
+        name = path[1:]
         try:
-            if k == "SHOW":
-                if lv not in ("text", "image", "both"):
-                    raise ValueError("use text, image or both")
-                SHOW = lv
-            elif k == "SECONDS":
-                SECONDS = max(0.5, float(v))
-            elif k == "STRETCH":
-                STRETCH = max(0.2, min(4.0, float(v)))
-            elif k == "LIT":
-                if lv not in ("dark", "light"):
-                    raise ValueError("use dark or light")
-                LIT = lv
-            elif k == "PASSES":
-                if lv not in ("both", "right", "left"):
-                    raise ValueError("use both, right or left")
-                PASSES = lv
-            elif k == "FLIP_VERTICAL":
-                FLIP_VERTICAL = yes(v)
-            elif k == "SIGN":
-                SIGN = -1 if float(v) < 0 else 1
-            elif k == "AXIS":
-                if lv not in ("+x", "-x", "+y", "-y", "+z", "-z", "x", "y", "z"):
-                    raise ValueError("use +x, -x, +y, -y, +z or -z")
-                AXIS = lv if lv[0] in "+-" else ("+" + lv)
-            elif k == "SHIFT_MS":
-                SHIFT_MS = float(v)
-            elif k == "CALIBRATE":
-                CALIBRATE = yes(v)
-            elif k == "ANCHOR":
-                if lv not in ("auto", "zero", "peaks"):
-                    raise ValueError("use auto, zero or peaks")
-                ANCHOR = lv
-            elif k == "SHAPE":
-                SHAPE = -1.0 if lv == "auto" else max(0.0, min(1.0, float(v)))
-            elif k == "WIDTH":
-                WIDTH = max(20.0, min(95.0, float(v.replace("%", ""))))
-            elif k == "DEBUG":
-                DEBUG = yes(v)
-            elif k == "EDGE_FLASH":
-                EDGE_FLASH = max(0.0, min(0.2, float(v)))
-            elif k == "SLEEP":
-                SLEEP = yes(v)
-            elif k == "SLEEP_S":
-                SLEEP_S = max(1.0, float(v))
-            elif k == "SLEEP_MODE":
-                if lv not in ("light", "deep", "soft"):
-                    raise ValueError("use light, deep or soft")
-                SLEEP_MODE = lv
-            elif k == "WAKE_G":
-                WAKE_G = max(0.1, min(8.0, float(v)))
-            elif k == "INT_TEST":
-                INT_TEST = yes(v)
-            elif k == "ORIENT_LOG":
-                ORIENT_LOG = yes(v)
-            else:
-                warn("settings.txt line %d: unknown setting '%s'" % (n + 1, k))
-        except ValueError as e:
-            warn("settings.txt line %d: could not use '%s' (%s)" % (n + 1, ln, e))
+            with open(path) as f:
+                lines = f.read().split("\n")
+        except OSError:
+            fail(name + " is missing")
+            return
+        except Exception as e:
+            fail("%s could not be read (%s). Save it as plain text." % (name, e))
+            return
+        for n, ln in enumerate(lines):
+            ln = ln.replace("﻿", "").split("#", 1)[0].strip()
+            if not ln:
+                continue
+            if "=" not in ln:
+                fail("%s line %d has no '='" % (name, n + 1))
+                return
+            k, v = ln.split("=", 1)
+            k = k.strip().upper().replace(" ", "_")
+            v = v.strip()
+            lv = v.lower()
+            try:
+                if k == "MODE":
+                    if lv not in ("text", "image", "ball", "liquid", "rain", "twinkle", "burst", "off"):
+                        raise ValueError("use text, image, ball, liquid, rain, twinkle, burst or off")
+                    MODE = lv
+                elif k == "STRETCH":
+                    STRETCH = max(0.2, min(4.0, float(v)))
+                elif k == "LIT":
+                    if lv not in ("dark", "light"):
+                        raise ValueError("use dark or light")
+                    LIT = lv
+                elif k == "PASSES":
+                    if lv not in ("both", "right", "left"):
+                        raise ValueError("use both, right or left")
+                    PASSES = lv
+                elif k == "FLIP_VERTICAL":
+                    FLIP_VERTICAL = yes(v)
+                elif k == "SIGN":
+                    SIGN = -1 if float(v) < 0 else 1
+                elif k == "AXIS":
+                    if lv not in ("+x", "-x", "+y", "-y", "+z", "-z", "x", "y", "z"):
+                        raise ValueError("use +x, -x, +y, -y, +z or -z")
+                    AXIS = lv if lv[0] in "+-" else ("+" + lv)
+                elif k == "SHIFT_MS":
+                    SHIFT_MS = float(v)
+                elif k == "CALIBRATE":
+                    CALIBRATE = yes(v)
+                elif k == "ANCHOR":
+                    if lv not in ("auto", "zero", "peaks"):
+                        raise ValueError("use auto, zero or peaks")
+                    ANCHOR = lv
+                elif k == "SHAPE":
+                    SHAPE = -1.0 if lv == "auto" else max(0.0, min(1.0, float(v)))
+                elif k == "WIDTH":
+                    WIDTH = max(20.0, min(95.0, float(v.replace("%", ""))))
+                elif k == "DEBUG":
+                    DEBUG = yes(v)
+                elif k == "EDGE_FLASH":
+                    EDGE_FLASH = max(0.0, min(0.2, float(v)))
+                elif k == "SLEEP_S":
+                    SLEEP_S = max(0.2, float(v))
+                elif k == "PLAY_S":
+                    PLAY_S = max(1.0, float(v))
+                elif k == "BOUNCE":
+                    BOUNCE = max(0.0, min(1.0, float(v)))
+                elif k == "SLEEP_MODE":
+                    if lv not in ("light", "deep", "soft"):
+                        raise ValueError("use light, deep or soft")
+                    SLEEP_MODE = lv
+                elif k == "WAKE_G":
+                    WAKE_G = max(0.1, min(8.0, float(v)))
+                elif k == "INT_TEST":
+                    INT_TEST = yes(v)
+                elif k == "ORIENT_LOG":
+                    ORIENT_LOG = yes(v)
+                else:
+                    raise ValueError("unknown setting '%s'" % k)
+            except ValueError as e:
+                fail("%s line %d: %s" % (name, n + 1, e))
+                return
+    take("/settings.txt")
+    take("/advanced.txt")
 
 load_settings()
+SWING = MODE in ("text", "image")
 TRACE = DEBUG
 PASS_DIR = 1 if PASSES == "right" else (-1 if PASSES == "left" else 0)
 AXIS_SIGN = -1 if AXIS[0] == "-" else 1
@@ -224,10 +239,11 @@ def build_text_frame(raw):
     lines = [ln.strip() for ln in raw.split("\n")]
     lines = [ln for ln in lines if ln]
     if len(lines) > 2:
-        warn("message.txt has %d lines; only the first 2 are shown" % len(lines))
+        print("POV> message.txt has %d lines; only the first 2 are shown" % len(lines))
     lines = lines[:2]
     if not lines:
-        lines = ["HELLO"]
+        fail("message.txt is empty")
+        lines = [" "]
     cl = [line_columns(ln) for ln in lines]
     width = max(len(c) for c in cl)
     masks = [0] * width
@@ -306,30 +322,31 @@ def load_bmp(path):
 def build_frames():
     frames = []
     names = []
-    if SHOW in ("text", "both"):
+    if MODE == "text":
         try:
             with open("/message.txt") as f:
                 raw = f.read()
         except OSError:
-            warn("message.txt not found - showing HELLO")
-            raw = "HELLO"
+            fail("message.txt is missing")
+            raw = " "
         except Exception as e:
-            warn("message.txt could not be read (%s) - save it as plain text (UTF-8 / ANSI)" % e)
-            raw = "HELLO"
+            fail("message.txt could not be read (%s). Save it as plain text." % e)
+            raw = " "
         masks, pitch = build_text_frame(raw)
         frames.append((masks, pitch))
         names.append("text")
-    if SHOW in ("image", "both"):
+    elif MODE == "image":
         try:
             masks = load_bmp("/image.bmp")
             frames.append((masks, PITCH_IMG))
             names.append("image")
         except Exception as e:
-            warn("image.bmp: %s" % e)
-    if not frames:
-        masks, pitch = build_text_frame("HELLO")
-        frames.append((masks, pitch))
-        names.append("text")
+            fail("image.bmp: %s" % e)
+            frames.append(([0], PITCH_IMG))
+            names.append("image")
+    else:
+        frames.append(([0], PITCH_TEXT))
+        names.append(MODE)
     out = []
     for masks, pitch in frames:
         if FLIP_VERTICAL:
@@ -384,6 +401,22 @@ def put(mask):                       # only touch the pins that change
         i += 1
     shown = mask
 
+def _show_fade(levels):
+    """Duty-cycle each LED. Hardware PWM slices are shared by pairs of these pins."""
+    global shown
+    t_end = time.monotonic() + 0.016
+    step = 0
+    while time.monotonic() < t_end:
+        thr = step * 0.125
+        i = 0
+        while i < N_LED:
+            led_pins[i].value = levels[i] > thr
+            i += 1
+        step += 1
+        if step == 8:
+            step = 0
+    shown = -1
+
 _spi = acc._spi
 _cs = acc._cs
 _cmd = bytes([0x28 | 0xC0])          # read OUT_X_L.. with auto-increment
@@ -422,6 +455,27 @@ def read_reg(reg):
     _cs.value = True
     return _buf1[0]
 
+def ship_off():
+    """Hold INT2 at its idle high so the battery rail stays off.
+
+    INT2 low is what turns the rail on. With no motion interrupt routed, the
+    pin stays high and a shake cannot boot the cane. USB power still does.
+    """
+    put(0)
+    stay.value = True
+    acc._write(0x20, 0x00)   # accelerometer power-down
+    time.sleep(0.05)
+    acc._write(0x30, 0x00)   # no interrupt conditions
+    acc._write(0x22, 0x00)   # INT1 pin off
+    read_reg(0x31)
+    read_reg(0x35)
+    acc._write(0x25, 0x02)   # active low, nothing routed: idle INT2 is high
+    time.sleep(0.02)
+    print("POV> mode off. INT2 stays high, so the battery rail stays off until a computer changes the mode.")
+    stay.value = False       # Q4 off. Leave it off: high would hold INT2 low and keep the micro on.
+    time.sleep(0.15)
+    print("POV> still powered, so this is USB. Unplug it and the cane stays off.")
+
 def setup_wake_int(low_power=False):
     """Motion interrupt on INT2, active low, latched.
 
@@ -448,7 +502,7 @@ def setup_wake_int(low_power=False):
         acc._write(0x23, 0x80 | ({2: 0, 4: 1, 8: 2, 16: 3}[RANGE_G] << 4))  # BDU, no high-res
         acc._write(0x21, 0x01)   # high-pass again, in case power-down cleared it
         acc._write(0x32, WAKE_THS)
-        acc._write(0x20, 0x2F)   # 10 Hz, low-power, X/Y/Z. Interrupt still runs. A few µA.
+        acc._write(0x20, 0x4F)   # 50 Hz, low-power, X/Y/Z. Interrupt still runs. A few µA above the 10 Hz sleep.
 
 def int_source_idle():
     """True when the motion interrupt is not latched. Reading the source clears it."""
@@ -471,7 +525,7 @@ def park_spi():
     """Freeze the bus before the rail drops.
 
     Chip-select is gated by the rail. If it falls while the clock still moves,
-    the dying micro writes a new mode into the accelerometer and the 10 Hz
+    the dying micro writes a new mode into the accelerometer and the 50 Hz
     low-power setting is gone by the time the current is measured.
     """
     acc._cs.value = True
@@ -517,7 +571,7 @@ def sleep_now():
         acc._write(0x23, 0x88 | ({2: 0, 4: 1, 8: 2, 16: 3}[RANGE_G] << 4))
         return False
     c1, c4 = read_reg(0x20), read_reg(0x23)
-    print("POV> sleep accel ctrl1=0x%02x ctrl4=0x%02x (10 Hz low-power is 0x2f, high-res off)" % (c1, c4))
+    print("POV> sleep accel ctrl1=0x%02x ctrl4=0x%02x (50 Hz low-power is 0x4f, high-res off)" % (c1, c4))
     print("POV> releasing stay-awake. On battery the rail drops (INT2 high). Wake = motion, INT2 low, threshold %.3f g"
           % WAKE_G_ACTUAL)
     held = park_spi()
@@ -678,10 +732,13 @@ print("POV> ready (v9). axis %s  range +/-%d g, %.2f mg/count (%s). resting swin
       % (AXIS, RANGE_G, G * 1000, scale_note, bias))
 print("POV> gravity counts x=%+.0f y=%+.0f z=%+.0f. Wave it briskly, left and right."
       % (mx, my, mz))
-if SLEEP and not ORIENT_LOG:
+print("POV> mode %s" % MODE)
+if MODE == "off":
+    print("POV> mode off")
+elif not ORIENT_LOG:
     setup_wake_int()
-    print("POV> sleep ON: lights out after %.1f s still. On battery, stay-awake drops and INT2 high cuts power; motion drives INT2 low (%.3f g). USB keeps the rail up."
-          % (SLEEP_S, WAKE_G_ACTUAL))
+    print("POV> sleep ON: text, image, ball and liquid sleep after %.1f s still. Burst sleeps when the firework ends. Rain and twinkle run %.0f s. On battery, stay-awake drops and INT2 high cuts power; motion drives INT2 low (%.3f g). USB keeps the rail up."
+          % (SLEEP_S, PLAY_S, WAKE_G_ACTUAL))
 
 def orient_log():
     """Stream raw x, y, z in g. Top LEDs follow X, middle Y, bottom Z."""
@@ -755,6 +812,7 @@ locked = False
 sess_active = False
 phi = 0.0
 w = PI / 0.15        # rad/s (half-swing of 150 ms to start)
+half_dir = [0.15, 0.15]  # measured [leftward, rightward] stroke durations
 t_phi = 0.0          # time at which phi was last valid
 t_c = 0.0            # time of the last accepted event
 out_run = 0          # consecutive outliers
@@ -763,7 +821,11 @@ prev_t = t_rd = prev_now = time.monotonic()
 prev_locked = False
 last_col = -1
 last_mask = -1
-last_motion = time.monotonic()   # last time anything moved (idle timer for sleep)
+raw_on = False
+raw_q = []
+raw_pre = []
+last_motion = time.monotonic()   # last real movement; text and the tilt shows use this
+awake_since = last_motion         # rain and twinkle sleep from this, not from motion
 sleep_fail_t = -1000.0           # last time a sleep attempt failed or woke instantly
 # peak detector state
 ptrack = 0; pdir = 0; pmax = 0.0; pt = 0.0; pprev_v = 0.0; pprev_t = 0.0
@@ -778,6 +840,52 @@ draw_t = 0.0
 pass_frozen = False
 pass_dir = 0
 
+def _raw_start(now):
+    global raw_on, raw_q
+    raw_on = True
+    raw_q = list(raw_pre)
+    raw_pre.clear()
+    print("POV> RAW v1 t0=%d lock=3 unlock=4" % int((now - t_ref) * 1000))
+
+
+def _raw_flush():
+    global raw_q
+    if not raw_q:
+        return
+    print("D," + ",".join("%d,%d,%d,%d,%d" % row for row in raw_q))
+    raw_q = []
+
+
+def _raw_sample(now, x_mg, a_mg):
+    item = (int((now - t_ref) * 1000), x_mg, 0, 0, a_mg)
+    if raw_on:
+        raw_q.append(item)
+        if len(raw_q) >= 8:
+            _raw_flush()
+    else:
+        raw_pre.append(item)
+        if len(raw_pre) > 80:
+            del raw_pre[0]
+
+
+def _raw_event(now, ev, accept):
+    if not raw_on:
+        return
+    _raw_flush()
+    print("E,%d,%d,%d" % (int((now - t_ref) * 1000), ev, 1 if accept else 0))
+
+
+def _raw_end():
+    global raw_on, raw_q
+    if not raw_on:
+        return
+    _raw_flush()
+    print("POV> RAW END")
+    raw_on = False
+    raw_q = []
+    raw_pre.clear()
+
+
 def handle_event(tc, ev):
     """A swing event happened at time tc. ev: +1/-1 = centre moving right/left, +2/-2 = left/right extreme."""
     global sess_active, sess_t0, locked, phi, w, t_phi, t_c, d, out_run, avg_pk, pk, first_lock_ms
@@ -786,21 +894,30 @@ def handle_event(tc, ev):
         sess_active = True
         reset_stats()
         sess_t0 = tc
+        if DEBUG and not raw_on:
+            _raw_start(tc)
     target = TARGET[ev]
     accept = True
     # Events alternate, so the time since the previous one (accepted or not) is exactly half a swing.
     half = tc - t_last
     wm = 0.0
+    fin = -1
+    hnew = 0.0
     if ev_last != 0 and ev != ev_last and MIN_HALF <= half <= MAX_HALF:
         wm = PI / half
+        fin = 0 if ev == 2 else 1
+        hnew = half_dir[fin] + DIR_ALPHA * (half - half_dir[fin])
     t_last = tc
     ev_last = ev
     if locked:
         ph = phi + w * (tc - t_phi)          # where the oscillator thought we were
         e0 = wrap(target - ph)               # surprise (radians), measured before adapting
         wn = w
-        if wm and 0.5 * w < wm < 2.0 * w:
-            wn = w + KW * (wm - w)           # follow the measured speed quickly
+        if wm:
+            other = half_dir[1 - fin]
+            wc = TWO_PI / (hnew + other)      # full-cycle pace, not either unequal half alone
+            if 0.5 * w < wc < 2.0 * w:
+                wn = w + KW * (wc - w)
         ph = phi + wn * (tc - t_phi)
         e = wrap(target - ph)
         if e > E_MAX or e < -E_MAX:
@@ -813,7 +930,12 @@ def handle_event(tc, ev):
                 t_c = tc
                 d = ev
                 if wm:
-                    w = wm
+                    # The measured gap is the new pace for both directions. Updating
+                    # only one side leaves the other stuck, and the shared clock never
+                    # matches the hand again.
+                    half_dir[0] = half
+                    half_dir[1] = half
+                    w = PI / half
                 out_run = 0
                 n_reacq += 1
         else:
@@ -825,8 +947,10 @@ def handle_event(tc, ev):
             elif w < PI / MAX_HALF:
                 w = PI / MAX_HALF
             t_phi = tc
+            if wm:
+                half_dir[fin] = hnew
             if len(Ts) < 400:
-                Ts.append(PI / w * 1000)
+                Ts.append(half_dir[fin] * 1000 if fin >= 0 else PI / w * 1000)
                 errs.append(e0 / w * 1000)
                 peaks.append(pk)
             avg_pk = pk if avg_pk == 0.0 else avg_pk + (pk - avg_pk) * 0.5
@@ -836,7 +960,9 @@ def handle_event(tc, ev):
             n_odd += 1                       # too close to the last event: ripple, ignore it
             accept = False
         elif half < MAX_HALF:
-            w = PI / half                    # first good half-swing: start the oscillator
+            half_dir[0] = half
+            half_dir[1] = half
+            w = PI / half                    # both directions start at this measured pace
             phi = target
             t_phi = tc
             locked = True
@@ -845,6 +971,10 @@ def handle_event(tc, ev):
             if first_lock_ms is None:
                 first_lock_ms = (tc - sess_t0) * 1000
             avg_pk = pk if avg_pk == 0.0 else avg_pk + (pk - avg_pk) * 0.5
+            if DEBUG:
+                _raw_event(tc, 3, 1)
+    if DEBUG and raw_on:
+        _raw_event(tc, ev, accept)
     if TRACE:
         ev_log.append((int((tc - t_ref) * 1000), ev, 1 if accept else 0))
         if len(ev_log) > 40:
@@ -854,11 +984,404 @@ def handle_event(tc, ev):
         t_c = tc
         d = ev
 
+# ---------------- tilt shows (MODE in settings.txt) ----------------
+# LED 0 is the top. +Y points toward that end, so an upright cane reads about
+# +1 g on Y and the lights fall toward the higher LED numbers.
+LIQ_N = 6
+RAIN_N = 7
+BURST_N = 3
+accel_y = 0.0
+toy_t = 0.0
+toy_motion = 0.0
+lp_x = lp_y = lp_z = 0.0
+lp_ready = False
+ball_p = 9.5
+ball_v = 0.0
+ball_apex = 9.5
+ball_led = 10
+liq_p = array.array("f", [2.0, 5.0, 8.0, 11.0, 14.0, 17.0])
+liq_v = array.array("f", [0.0] * LIQ_N)
+_liq_ord = list(range(LIQ_N))
+rain_on = [0] * RAIN_N
+rain_p = array.array("f", [0.0] * RAIN_N)
+rain_v = array.array("f", [0.0] * RAIN_N)
+rain_next = 0.0
+splash_until = 0.0
+splash_led = 0
+tw_t0 = array.array("f", [0.0] * N_LED)
+tw_t1 = array.array("f", [0.0] * N_LED)
+tw_next = 0.0
+fade_lv = array.array("f", [0.0] * N_LED)
+SPARK_N = 10
+burst_on = [0] * BURST_N
+burst_t0 = [0.0] * BURST_N
+burst_spd = array.array("f", [0.0] * (BURST_N * SPARK_N))
+burst_life = array.array("f", [0.0] * (BURST_N * SPARK_N))
+tap_hot = False
+tap_t0 = 0.0
+tap_x = tap_y = tap_z = 0.0
+tap_peak = 0.0
+
+def _clamp_led(pos):
+    i = int(pos + 0.5)
+    if i < 0:
+        return 0
+    if i >= N_LED:
+        return N_LED - 1
+    return i
+
+def _bounce(p, v, acc, dt):
+    v = v + acc * dt
+    damp = 1.0 - 1.7 * dt
+    if damp < 0.0:
+        damp = 0.0
+    v = v * damp
+    p = p + v * dt
+    top = N_LED - 1
+    if p < 0.0:
+        p = 0.0
+        if v < 0.0:
+            v = -v * 0.62
+    elif p > top:
+        p = top
+        if v > 0.0:
+            v = -v * 0.62
+    if abs(v) < 0.2:
+        v = 0.0
+    return p, v
+
+def _toy_dt(now):
+    global toy_t
+    dt = now - toy_t
+    toy_t = now
+    if dt <= 0.0 or dt > 0.05:
+        return 0.016
+    return dt
+
+def _ball_step(p, v, gy, dt):
+    """One light under tilt. gy is g along the cane; positive falls toward LED 19.
+
+    BOUNCE is the fraction of energy kept at a wall. 1 returns to the same
+    height on every bounce.
+    """
+    global ball_apex
+    if gy > 0.08:
+        gy -= 0.08
+    elif gy < -0.08:
+        gy += 0.08
+    else:
+        gy = 0.0
+    acc = gy * 2.4
+    if acc == 0.0:
+        ball_apex = p
+    v = v + acc * dt
+    p = p + v * dt
+    top = N_LED - 1
+    if p < 0.0 and v < 0.0:
+        dist = ball_apex
+        if dist < 0.0:
+            dist = 0.0
+        if acc < 0.0:
+            v = math.sqrt(2.0 * (-acc) * dist * BOUNCE)
+            ball_apex = dist * BOUNCE
+        else:
+            v = -v * math.sqrt(BOUNCE)
+        p = 0.0
+    elif p > top and v > 0.0:
+        dist = top - ball_apex
+        if dist < 0.0:
+            dist = 0.0
+        if acc > 0.0:
+            v = -math.sqrt(2.0 * acc * dist * BOUNCE)
+            ball_apex = top - dist * BOUNCE
+        else:
+            v = -v * math.sqrt(BOUNCE)
+        p = top
+    into = (p <= 0.0 and acc < 0.0) or (p >= top and acc > 0.0)
+    if into and abs(v) < 0.12:
+        v = 0.0
+        ball_apex = p
+    return p, v
+
+def _ball_mask():
+    i = _clamp_led(ball_p)
+    m = 1 << i
+    if ball_v > 2.5 and i + 1 < N_LED:
+        m |= 1 << (i + 1)
+    elif ball_v < -2.5 and i - 1 >= 0:
+        m |= 1 << (i - 1)
+    return m
+
+def _liquid(acc, dt):
+    for i in range(LIQ_N):
+        liq_p[i], liq_v[i] = _bounce(liq_p[i], liq_v[i], acc, dt)
+    order = _liq_ord
+    for i in range(LIQ_N):
+        order[i] = i
+    for i in range(1, LIQ_N):
+        k = order[i]
+        j = i
+        while j > 0 and liq_p[order[j - 1]] > liq_p[k]:
+            order[j] = order[j - 1]
+            j -= 1
+        order[j] = k
+    if acc >= 0.0:
+        limit = float(N_LED - 1)
+        for n in range(LIQ_N - 1, -1, -1):
+            i = order[n]
+            if liq_p[i] > limit:
+                liq_p[i] = limit
+                if liq_v[i] > 0.0:
+                    liq_v[i] = -liq_v[i] * 0.45
+            limit = liq_p[i] - 1.0
+    else:
+        limit = 0.0
+        for n in range(LIQ_N):
+            i = order[n]
+            if liq_p[i] < limit:
+                liq_p[i] = limit
+                if liq_v[i] < 0.0:
+                    liq_v[i] = -liq_v[i] * 0.45
+            limit = liq_p[i] + 1.0
+
+def _liquid_mask():
+    m = 0
+    for i in range(LIQ_N):
+        m |= 1 << _clamp_led(liq_p[i])
+    return m
+
+def _rain_levels(now):
+    """Drops travel from the bottom toward the top. Tilt is ignored."""
+    global rain_next
+    dt = _toy_dt(now)
+    span = float(N_LED - 1)
+    for i in range(N_LED):
+        fade_lv[i] = 0.0
+    for i in range(RAIN_N):
+        if not rain_on[i]:
+            continue
+        p = rain_p[i] - rain_v[i] * dt
+        if p < 0.0:
+            rain_on[i] = 0
+            continue
+        rain_p[i] = p
+        u = 1.0 - (p / span)
+        if u < 0.12:
+            env = u / 0.12
+        elif u > 0.88:
+            env = (1.0 - u) / 0.12
+        else:
+            env = 1.0
+        env = env * env * (3.0 - 2.0 * env)
+        i0 = int(p)
+        frac = p - i0
+        if 0 <= i0 < N_LED and env * (1.0 - frac) > fade_lv[i0]:
+            fade_lv[i0] = env * (1.0 - frac)
+        if 0 <= i0 + 1 < N_LED and env * frac > fade_lv[i0 + 1]:
+            fade_lv[i0 + 1] = env * frac
+    if now >= rain_next:
+        rain_next = now + 1.05 + random.random() * 1.0
+        for i in range(RAIN_N):
+            if not rain_on[i]:
+                rain_on[i] = 1
+                rain_p[i] = span
+                rain_v[i] = 5.0 * (0.65 + random.random() * 0.7)
+                break
+    return fade_lv
+
+def _twinkle_levels(now, lively):
+    global tw_next
+    if now >= tw_next:
+        if lively > 1.4:
+            tw_next = now + 0.09
+            cap = 9
+            hold = 0.44 + random.random() * 0.70
+        elif lively > 0.35:
+            tw_next = now + 0.22
+            cap = 5
+            hold = 0.70 + random.random() * 1.10
+        else:
+            tw_next = now + 0.52
+            cap = 3
+            hold = 1.10 + random.random() * 1.60
+        nlit = 0
+        for i in range(N_LED):
+            if tw_t1[i] > now:
+                nlit += 1
+        if nlit < cap:
+            i = random.randrange(N_LED)
+            tw_t0[i] = now
+            tw_t1[i] = now + hold
+    for i in range(N_LED):
+        span = tw_t1[i] - tw_t0[i]
+        if span > 0.0 and tw_t0[i] <= now < tw_t1[i]:
+            u = (now - tw_t0[i]) / span
+            s = math.sin(u * math.pi)
+            fade_lv[i] = s * s
+        else:
+            fade_lv[i] = 0.0
+    return fade_lv
+
+def _burst_showing(b, now):
+    age = now - burst_t0[b]
+    if age < 0.07:
+        return True
+    base = b * SPARK_N
+    for s in range(SPARK_N):
+        if age < burst_life[base + s]:
+            return True
+    return False
+
+def _burst_busy(now):
+    live = False
+    for b in range(BURST_N):
+        if not burst_on[b]:
+            continue
+        if _burst_showing(b, now):
+            live = True
+        else:
+            burst_on[b] = 0
+    return live
+
+def _fire_burst(now):
+    slot = 0
+    oldest = burst_t0[0]
+    for i in range(BURST_N):
+        if not burst_on[i]:
+            slot = i
+            break
+        if burst_t0[i] < oldest:
+            oldest = burst_t0[i]
+            slot = i
+    burst_on[slot] = 1
+    burst_t0[slot] = now
+    base = slot * SPARK_N
+    bands = (9.0, 14.0, 19.0, 26.0, 34.0)
+    for i in range(5):
+        jitter = 0.85 + random.random() * 0.35
+        life = 0.42 + random.random() * 0.38
+        burst_spd[base + i] = -bands[i] * jitter
+        burst_life[base + i] = life
+        burst_spd[base + 5 + i] = bands[i] * (0.85 + random.random() * 0.35)
+        burst_life[base + 5 + i] = 0.42 + random.random() * 0.38
+
+def _burst_levels(now):
+    centre = (N_LED - 1) * 0.5
+    for i in range(N_LED):
+        fade_lv[i] = 0.0
+    for b in range(BURST_N):
+        if not burst_on[b]:
+            continue
+        age = now - burst_t0[b]
+        if not _burst_showing(b, now):
+            burst_on[b] = 0
+            continue
+        if age < 0.07:
+            core = 1.0 - age / 0.07
+            i = 8
+            while i <= 11:
+                if core > fade_lv[i]:
+                    fade_lv[i] = core
+                i += 1
+        base = b * SPARK_N
+        for s in range(SPARK_N):
+            life = burst_life[base + s]
+            if age >= life:
+                continue
+            u = age / life
+            p = centre + burst_spd[base + s] * age * (1.0 - 0.4 * u)
+            bright = (1.0 - u) * (1.0 - u)
+            i = int(p + 0.5)
+            if i < 0 or i >= N_LED:
+                continue
+            if bright > fade_lv[i]:
+                fade_lv[i] = bright
+            behind = i - 1 if burst_spd[base + s] > 0.0 else i + 1
+            if 0 <= behind < N_LED and bright * 0.35 > fade_lv[behind]:
+                fade_lv[behind] = bright * 0.35
+    return fade_lv
+
+def _toy_sense(now, gx, gy, gz):
+    """Shake level, and a short shock that counts as a tap in burst mode."""
+    global lp_x, lp_y, lp_z, lp_ready, toy_motion, accel_y
+    global tap_hot, tap_t0, tap_x, tap_y, tap_z, tap_peak
+    accel_y = gy
+    if not lp_ready:
+        lp_x, lp_y, lp_z = gx, gy, gz
+        lp_ready = True
+        return
+    dt = now - prev_t
+    if dt < 0.0:
+        dt = 0.0
+    elif dt > 0.05:
+        dt = 0.05
+    k = dt * 3.0
+    if k > 1.0:
+        k = 1.0
+    lp_x += (gx - lp_x) * k
+    lp_y += (gy - lp_y) * k
+    lp_z += (gz - lp_z) * k
+    hx = gx - lp_x
+    hy = gy - lp_y
+    hz = gz - lp_z
+    mag = math.sqrt(hx * hx + hy * hy + hz * hz)
+    toy_motion += (mag - toy_motion) * (1.0 if dt * 6.0 > 1.0 else dt * 6.0)
+    if MODE != "burst":
+        tap_hot = False
+        return
+    if not tap_hot:
+        if mag > 2.4 and now - tap_t0 > 0.22:
+            tap_hot = True
+            tap_t0 = now
+            tap_x, tap_y, tap_z = hx, hy, hz
+            tap_peak = mag
+        return
+    if mag > tap_peak:
+        tap_peak = mag
+        tap_x, tap_y, tap_z = hx, hy, hz
+    age = now - tap_t0
+    if mag < 1.1 and age < 0.07:
+        _fire_burst(now)
+        tap_hot = False
+    elif age > 0.07:
+        tap_hot = False
+
+def toy_mask(now):
+    global ball_p, ball_v
+    dt = _toy_dt(now)
+    if MODE == "ball":
+        ball_p, ball_v = _ball_step(ball_p, ball_v, accel_y, dt)
+        return _ball_mask()
+    if MODE == "liquid":
+        _liquid(accel_y * 52.0, dt)
+        return _liquid_mask()
+    return 0
+
+awake_since = time.monotonic()
+if MODE == "off":
+    ship_off()
+    while True:
+        put(0)
+        time.sleep(1.0)
+if MODE == "burst":
+    _fire_burst(awake_since)          # a boot is a tap that woke the cane
+
 while True:
     now = time.monotonic()
+    if fault:
+        put(LED_MASK if int(now * 2) % 2 == 0 else 0)
+        time.sleep(0.05)
+        continue
 
     # ---------- read the accelerometer and watch for swing events ----------
-    if now - t_rd >= READ_S:
+    if not SWING and now - t_rd >= READ_S:
+        cx, cy, cz = read_xyz_counts()
+        now = t_rd = time.monotonic()
+        _toy_sense(now, cx * G, cy * G, cz * G)
+        if MODE not in ("rain", "twinkle") and toy_motion > 0.12:
+            last_motion = now
+        prev_t = now
+    elif now - t_rd >= READ_S:
         xr = read_x()
         now = t_rd = time.monotonic()
         x = xr * SIGN
@@ -869,11 +1392,15 @@ while True:
             tr_n += 1
         if sess_active and abs(xr) > xmax:
             xmax = abs(xr)
-        rate = 0.3
+        rate = BIAS_RATE
         if not sess_active and abs(x - bias) < 0.5 * THRESH:
             rate = 3.0                           # idle: follow tilt changes quickly
         bias += (x - bias) * min(1.0, (now - prev_t) * rate)
         a = x - bias
+        if DEBUG:
+            if not raw_on and abs(a) > THRESH:
+                _raw_start(now)
+            _raw_sample(now, int(xr * 1000), int(a * 1000))
         if abs(a) > pk:
             pk = abs(a)
         if abs(a) > MOTION_G:
@@ -963,30 +1490,36 @@ while True:
 
     # ---------- housekeeping ----------
     if locked and now - t_c > HOLD * PI / w:
+        if DEBUG:
+            _raw_event(now, 4, 0)
         locked = False                           # no valid event for too long: stop drawing
         n_to += 1
         avg_pk = 0.0                             # forget the old amplitude
         pdir = 0; ptrack = 0
     if sess_active and now - t_c > STOP_S:
-        save_log(now)
         if DEBUG:
+            if locked:
+                _raw_event(now, 4, 0)
             report(now, bias)
+            _raw_end()
         sess_active = False
         locked = False
         d = 0
         armed = 0
         avg_pk = 0.0
         pdir = 0; ptrack = 0
-    if len(FRAMES) > 1:                          # SHOW = both: alternate every SECONDS
-        fi = int(now / SECONDS) % len(FRAMES)
-        if fi != cur_frame:
-            cur_frame = fi
-            COLS, N, HALF = FRAMES[fi]
-            last_col = -1
-
-    # ---------- sleep when idle (v8) ----------
-    if (SLEEP and not locked and not sess_active
-            and now - last_motion > SLEEP_S and now - sleep_fail_t > SLEEP_RETRY_S):
+    elif raw_on and now - last_motion > STOP_S:
+        _raw_end()
+    # ---------- sleep when idle ----------
+    if MODE == "burst":
+        if _burst_busy(now):
+            sleep_fail_t = -1000.0
+        timed_out = not _burst_busy(now)
+    elif MODE in ("rain", "twinkle"):
+        timed_out = now - awake_since > PLAY_S
+    else:
+        timed_out = now - last_motion > SLEEP_S
+    if timed_out and now - sleep_fail_t > SLEEP_RETRY_S:
         t_sl = time.monotonic()
         slept = False
         try:
@@ -1003,6 +1536,8 @@ while True:
         else:
             print("POV> woke after %.1f s asleep, by %s" % (now - t_sl, last_wake_why))
         # fresh start: forget the swing state, re-seed the resting x from a few quick readings
+        if DEBUG:
+            _raw_end()
         locked = False; sess_active = False
         d = 0; armed = 0; avg_pk = 0.0; pk = 0.0
         pdir = 0; ptrack = 0; ev_last = 0
@@ -1022,23 +1557,41 @@ while True:
     # ---------- draw ----------
     mask = 0
     col = -1
-    if locked:
-        # Outside the word, follow the live oscillator. Once the letters start,
-        # keep this pace until the wand turns around, so a late peak correction
-        # cannot skip a stroke mid-letter.
-        if not pass_frozen:
-            draw_phi = phi
-            draw_w = w
-            draw_t = t_phi
-        ph = draw_phi + draw_w * (now - draw_t + SHIFT_MS / 1000.0)
+    faded = False
+    if MODE == "twinkle":
+        _show_fade(_twinkle_levels(now, toy_motion))
+        faded = True
+    elif MODE == "burst":
+        _show_fade(_burst_levels(now))
+        faded = True
+    elif MODE == "rain":
+        _show_fade(_rain_levels(now))
+        faded = True
+    elif not SWING:
+        mask = toy_mask(now)
+    elif locked:
+        # The proven single-rate PLL remains the source of phase and lock.
+        # Once a word starts, only its drawing speed uses the learned duration
+        # for that direction. This cannot start an opposite pass on its own.
+        live_ph = phi + w * (now - t_phi + SHIFT_MS / 1000.0)
+        if pass_frozen:
+            ph = draw_phi + draw_w * (now - draw_t)
+        else:
+            ph = live_ph
         pos = swing_pos(ph)          # SHAPE 1 = equal time per column across the word
         direction = 1 if math.sin(ph) > 0.0 else -1
         if -HALF <= pos < HALF:
             if not pass_frozen:
                 pass_dir = direction
+                draw_phi = ph
+                draw_w = PI / half_dir[1 if direction > 0 else 0]
+                draw_t = now
             pass_frozen = True
         elif pass_frozen and direction != pass_dir:
             pass_frozen = False
+            ph = live_ph
+            pos = swing_pos(ph)
+            direction = 1 if math.sin(ph) > 0.0 else -1
         if CALIBRATE:
             # Three thin bars: left edge of the word, centre, right edge.
             # Moving right lights the top half. Moving left lights the bottom half.
@@ -1072,7 +1625,7 @@ while True:
             if last_col >= 0 and abs(col - last_col) > 1:
                 n_skips += abs(col - last_col) - 1
         last_col = col
-    if mask != last_mask:
+    if not faded and mask != last_mask:
         put(mask)
         last_mask = mask
     prev_locked = locked

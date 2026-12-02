@@ -126,7 +126,17 @@ void accel_wake_config(int threshold, int low_power) {
     accel_write(0x23, 0x80 | (3 << 4));      /* BDU, +/-16 g, high-res off */
     accel_write(0x21, 0x01);
     accel_write(0x32, (uint8_t)threshold);
-    accel_write(0x20, 0x2F);                 /* 10 Hz, low-power, X/Y/Z */
+    accel_write(0x20, 0x4F);                 /* 50 Hz, low-power, X/Y/Z */
+}
+
+void accel_ship(void) {
+    accel_write(0x20, 0x00);                 /* sensing off; the pin drivers stay powered from the battery */
+    sleep_ms(50);
+    accel_write(0x30, 0x00);                 /* no interrupt conditions */
+    accel_write(0x22, 0x00);
+    accel_read(0x31);
+    accel_read(0x35);
+    accel_write(0x25, 0x02);                 /* active low, nothing routed: idle INT2 is high */
 }
 
 void accel_park_bus(void) {

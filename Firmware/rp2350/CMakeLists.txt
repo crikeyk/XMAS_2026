@@ -7,20 +7,23 @@ project(pov_wand C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
+file(READ ${CMAKE_CURRENT_LIST_DIR}/VERSION FW_VERSION)
+string(STRIP "${FW_VERSION}" FW_VERSION)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_LIST_DIR}/VERSION)
+configure_file(${CMAKE_CURRENT_LIST_DIR}/src/version.h.in ${CMAKE_BINARY_DIR}/version.h @ONLY)
+
 set(SEED_DIR ${CMAKE_CURRENT_LIST_DIR}/seed)
 set(SEED_FILES
-    ${SEED_DIR}/README.txt
     ${SEED_DIR}/settings.txt
     ${SEED_DIR}/advanced.txt
     ${SEED_DIR}/message.txt
     ${SEED_DIR}/image.bmp
-    ${SEED_DIR}/blank_template.bmp
 )
 set(SEED_C ${CMAKE_BINARY_DIR}/seed_files.c)
 add_custom_command(
     OUTPUT ${SEED_C}
     COMMAND python3 ${CMAKE_CURRENT_LIST_DIR}/tools/gen_seed.py ${SEED_DIR} ${SEED_C}
-    DEPENDS ${CMAKE_CURRENT_LIST_DIR}/tools/gen_seed.py ${SEED_FILES}
+    DEPENDS ${CMAKE_CURRENT_LIST_DIR}/tools/gen_seed.py ${SEED_FILES} ${CMAKE_CURRENT_LIST_DIR}/VERSION
     VERBATIM
 )
 
@@ -28,6 +31,7 @@ add_executable(pov_wand
     src/main.c
     src/content.c
     src/tracker.c
+    src/toys.c
     src/leds.c
     src/accel.c
     src/flash_disk.c
@@ -46,6 +50,7 @@ add_executable(pov_wand
 target_include_directories(pov_wand PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/src
+    ${CMAKE_BINARY_DIR}
     ${CMAKE_CURRENT_LIST_DIR}/third_party/fatfs
 )
 

@@ -10,6 +10,30 @@ static void note(Settings *s, const char *msg) {
     if (s->warn) s->warn(msg);
 }
 
+void settings_fail(Settings *s, const char *msg) {
+    s->warnings++;
+    if (s->fault) return;
+    s->fault = 1;
+    snprintf(s->fault_msg, sizeof s->fault_msg, "%s", msg);
+    if (s->warn) s->warn(msg);
+}
+
+int mode_swings(WandMode mode) { return mode == MODE_TEXT || mode == MODE_IMAGE; }
+
+const char *mode_name(WandMode mode) {
+    switch (mode) {
+    case MODE_TEXT: return "text";
+    case MODE_IMAGE: return "image";
+    case MODE_BALL: return "ball";
+    case MODE_LIQUID: return "liquid";
+    case MODE_RAIN: return "rain";
+    case MODE_TWINKLE: return "twinkle";
+    case MODE_BURST: return "burst";
+    case MODE_OFF: return "off";
+    }
+    return "text";
+}
+
 static int yes(const char *v) {
     return !strcmp(v, "yes") || !strcmp(v, "y") || !strcmp(v, "true") ||
            !strcmp(v, "on") || !strcmp(v, "1");
@@ -21,8 +45,7 @@ void settings_defaults(Settings *s) {
     memset(s, 0, sizeof *s);
     s->warn = warn;
     s->warnings = warnings;
-    s->show = SHOW_TEXT;
-    s->seconds = 4.0;
+    s->mode = MODE_TEXT;
     s->stretch = 1.0;
     s->lit_dark = 1;
     s->passes = 0;
@@ -35,6 +58,8 @@ void settings_defaults(Settings *s) {
     s->width = 60.0;
     s->sleep_on = 1;
     s->sleep_s = 1.0;
+    s->play_s = 30.0;
+    s->bounce = 0.6;
     memcpy(s->sleep_mode, "light", 6);
     s->wake_g = 0.25;
 }
@@ -64,9 +89,9 @@ void settings_parse(Settings *s, const char *text, const char *filename) {
         if (!*a) continue;
         char *eq = strchr(a, '=');
         if (!eq) {
-            snprintf(msg, sizeof msg, "%s line %d has no '=' : %s", file, line_no, a);
-            note(s, msg);
-            continue;
+            snprintf(msg, sizeof msg, "%s line %d has no '='", file, line_no);
+            settings_fail(s, msg);
+            return;
         }
         *eq = 0;
         char *key = a;
@@ -86,14 +111,16 @@ void settings_parse(Settings *s, const char *text, const char *filename) {
         double num = strtod(val, &num_end);
         int bad = 0;
         const char *why = "bad value";
-        if (!strcmp(key, "SHOW")) {
-            if (!strcmp(lv, "text")) s->show = SHOW_TEXT;
-            else if (!strcmp(lv, "image")) s->show = SHOW_IMAGE;
-            else if (!strcmp(lv, "both")) s->show = SHOW_BOTH;
-            else { bad = 1; why = "use text, image or both"; }
-        } else if (!strcmp(key, "SECONDS")) {
-            if (num_end == val) { bad = 1; why = "not a number"; }
-            else s->seconds = num < 0.5 ? 0.5 : num;
+        if (!strcmp(key, "MODE")) {
+            if (!strcmp(lv, "text")) s->mode = MODE_TEXT;
+            else if (!strcmp(lv, "image")) s->mode = MODE_IMAGE;
+            else if (!strcmp(lv, "ball")) s->mode = MODE_BALL;
+            else if (!strcmp(lv, "liquid")) s->mode = MODE_LIQUID;
+            else if (!strcmp(lv, "rain")) s->mode = MODE_RAIN;
+            else if (!strcmp(lv, "twinkle")) s->mode = MODE_TWINKLE;
+            else if (!strcmp(lv, "burst")) s->mode = MODE_BURST;
+            else if (!strcmp(lv, "off")) s->mode = MODE_OFF;
+            else { bad = 1; why = "use text, image, ball, liquid, rain, twinkle, burst or off"; }
         } else if (!strcmp(key, "STRETCH")) {
             if (num_end == val) { bad = 1; why = "not a number"; }
             else {
@@ -161,11 +188,19 @@ void settings_parse(Settings *s, const char *text, const char *filename) {
                 if (num > 0.2) num = 0.2;
                 s->edge_flash = num;
             }
-        } else if (!strcmp(key, "SLEEP")) {
-            s->sleep_on = yes(lv);
         } else if (!strcmp(key, "SLEEP_S")) {
             if (num_end == val) { bad = 1; why = "not a number"; }
-            else s->sleep_s = num < 0.5 ? 0.5 : num;
+            else s->sleep_s = num < 0.2 ? 0.2 : num;
+        } else if (!strcmp(key, "PLAY_S")) {
+            if (num_end == val) { bad = 1; why = "not a number"; }
+            else s->play_s = num < 1.0 ? 1.0 : num;
+        } else if (!strcmp(key, "BOUNCE")) {
+            if (num_end == val) { bad = 1; why = "not a number"; }
+            else {
+                if (num < 0) num = 0;
+                if (num > 1) num = 1;
+                s->bounce = num;
+            }
         } else if (!strcmp(key, "SLEEP_MODE")) {
             if (strcmp(lv, "light") && strcmp(lv, "deep") && strcmp(lv, "soft")) {
                 bad = 1; why = "use light, deep or soft";
@@ -183,12 +218,13 @@ void settings_parse(Settings *s, const char *text, const char *filename) {
             s->int_test = yes(lv);
         } else {
             snprintf(msg, sizeof msg, "%s line %d: unknown setting '%s'", file, line_no, key);
-            note(s, msg);
-            continue;
+            settings_fail(s, msg);
+            return;
         }
         if (bad) {
-            snprintf(msg, sizeof msg, "%s line %d: could not use '%s' (%s)", file, line_no, a, why);
-            note(s, msg);
+            snprintf(msg, sizeof msg, "%s line %d: %s", file, line_no, why);
+            settings_fail(s, msg);
+            return;
         }
     }
 }
@@ -337,9 +373,8 @@ static int rd_u32(const uint8_t *p) { return (int)(p[0] | (p[1] << 8) | (p[2] <<
 static int rd_s32(const uint8_t *p) { return rd_u32(p); }
 
 static int load_bmp(Settings *s, const uint8_t *bmp, int len, uint32_t *cols, int cap) {
-    char msg[96];
     if (!bmp || len < 54 || bmp[0] != 'B' || bmp[1] != 'M') {
-        note(s, "image.bmp: not a .bmp file");
+        settings_fail(s, "image.bmp: not a .bmp file");
         return -1;
     }
     int data_off = rd_u32(bmp + 10);
@@ -350,13 +385,13 @@ static int load_bmp(Settings *s, const uint8_t *bmp, int len, uint32_t *cols, in
     int comp = rd_u32(bmp + 30);
     int ncol = rd_u32(bmp + 46);
     if ((comp != 0 && comp != 3) || (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 24 && bpp != 32)) {
-        note(s, "image.bmp: unsupported bmp type (save as Monochrome or 24-bit Bitmap)");
+        settings_fail(s, "image.bmp: unsupported bmp type (save as Monochrome or 24-bit Bitmap)");
         return -1;
     }
     int top_down = h < 0;
     if (h < 0) h = -h;
     if (w < 1 || h < 1) {
-        note(s, "image.bmp: empty picture");
+        settings_fail(s, "image.bmp: empty picture");
         return -1;
     }
     int pal[256];
@@ -366,7 +401,7 @@ static int load_bmp(Settings *s, const uint8_t *bmp, int len, uint32_t *cols, in
         if (npal > 256) npal = 256;
         int pal_at = 14 + dib;
         if (pal_at < 0 || pal_at + npal * 4 > len) {
-            note(s, "image.bmp: palette is cut short");
+            settings_fail(s, "image.bmp: palette is cut short");
             return -1;
         }
         for (int i = 0; i < npal; i++) {
@@ -378,7 +413,7 @@ static int load_bmp(Settings *s, const uint8_t *bmp, int len, uint32_t *cols, in
     }
     int row_bytes = ((w * bpp + 31) / 32) * 4;
     if (row_bytes <= 0 || row_bytes > 8192) {
-        note(s, "image.bmp: picture is too wide");
+        settings_fail(s, "image.bmp: picture is too wide");
         return -1;
     }
     int out_h = 20;
@@ -393,8 +428,7 @@ static int load_bmp(Settings *s, const uint8_t *bmp, int len, uint32_t *cols, in
         int fy = top_down ? sy : (h - 1 - sy);
         int off = data_off + fy * row_bytes;
         if (off < 0 || off + row_bytes > len) {
-            snprintf(msg, sizeof msg, "image.bmp: picture data is cut short");
-            note(s, msg);
+            settings_fail(s, "image.bmp: picture data is cut short");
             return -1;
         }
         memcpy(row, bmp + off, (size_t)row_bytes);
@@ -437,28 +471,26 @@ static void finish_frame(const Settings *s, uint32_t *masks, int n, double pitch
 
 void frames_build(Settings *s, const char *message, const uint8_t *bmp, int bmp_len, Frames *out) {
     memset(out, 0, sizeof *out);
-    if (s->show == SHOW_TEXT || s->show == SHOW_BOTH) {
-        int n = build_text(s, message && message[0] ? message : NULL, out->cols[out->count], COL_CAP);
-        if (!message || !message[0]) note(s, "message.txt not found - showing HELLO");
-        finish_frame(s, out->cols[out->count], n, PITCH_TEXT, &out->half[out->count]);
-        out->n[out->count] = n;
-        memcpy(out->name[out->count], "text", 5);
-        out->count++;
-    }
-    if (s->show == SHOW_IMAGE || s->show == SHOW_BOTH) {
-        int n = load_bmp(s, bmp, bmp_len, out->cols[out->count], COL_CAP);
-        if (n > 0) {
-            finish_frame(s, out->cols[out->count], n, PITCH_IMG, &out->half[out->count]);
-            out->n[out->count] = n;
-            memcpy(out->name[out->count], "image", 6);
-            out->count++;
+    if (s->fault) return;
+    if (s->mode == MODE_TEXT) {
+        if (!message || !message[0]) {
+            settings_fail(s, "message.txt is missing");
+            return;
         }
-    }
-    if (!out->count) {
-        int n = build_text(s, "HELLO", out->cols[0], COL_CAP);
+        int n = build_text(s, message, out->cols[0], COL_CAP);
         finish_frame(s, out->cols[0], n, PITCH_TEXT, &out->half[0]);
         out->n[0] = n;
         memcpy(out->name[0], "text", 5);
+        out->count = 1;
+    } else if (s->mode == MODE_IMAGE) {
+        int n = load_bmp(s, bmp, bmp_len, out->cols[0], COL_CAP);
+        if (n < 1) {
+            if (!s->fault) settings_fail(s, "image.bmp could not be read");
+            return;
+        }
+        finish_frame(s, out->cols[0], n, PITCH_IMG, &out->half[0]);
+        out->n[0] = n;
+        memcpy(out->name[0], "image", 6);
         out->count = 1;
     }
 }

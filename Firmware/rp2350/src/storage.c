@@ -115,7 +115,13 @@ int storage_init(void) {
     } else {
         for (unsigned i = 0; i < g_seed_count; i++) {
             const char *name = g_seed_files[i].name;
-            if ((!strcmp(name, "blank_template.bmp") || !strcmp(name, "advanced.txt")) && !file_exists(name))
+            if (!strcmp(name, "version.txt")) {
+                uint8_t cur[32];
+                int n = read_all(name, cur, sizeof cur);
+                unsigned len = g_seed_files[i].len;
+                if (len > sizeof cur || n != (int)len || memcmp(cur, g_seed_files[i].data, len) != 0)
+                    write_all(name, g_seed_files[i].data, len);
+            } else if ((!strcmp(name, "blank_template.bmp") || !strcmp(name, "advanced.txt")) && !file_exists(name))
                 write_all(name, g_seed_files[i].data, g_seed_files[i].len);
         }
     }

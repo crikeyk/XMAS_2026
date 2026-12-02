@@ -1,77 +1,56 @@
 # ==========================================================
-#   WAND SETTINGS  -  open this file in Notepad, change a
-#   word after the "=" sign, save. The wand restarts by itself.
-#   Lines starting with # are notes and are ignored.
+#   WAND SETTINGS
+#   Change the word after "=", then save. The cane restarts.
+#   Lines starting with # are notes.
+#   Tuning lives in advanced.txt.
+#
+#   A wrong line in this file or in advanced.txt makes every
+#   light flash together. Nothing else runs until that line
+#   is fixed and the file is saved.
 # ==========================================================
 
-# What should the wand show?
-#    text  = the words in message.txt
-#    image = the picture in image.bmp
-#    both  = swap between the two every few seconds
-SHOW = text
+# Which show to run.
+#    text    = the words in message.txt
+#              One line is large type. Two lines are two rows.
+#              A-Z, 0-9, and  ! ? . , : ' ( ) + - / = * _
+#              A ~ draws a heart. Wave it briskly, left and right.
+#    image   = the picture in image.bmp
+#              Draw in black on white and save it as a bitmap with
+#              the same name. It is scaled onto the 20 lights.
+#    ball    = one light that slides and bounces as you tilt the cane
+#    liquid  = several lights that pour and stack at the low end
+#    rain    = drops travel from the bottom toward the top, fading in and out
+#    twinkle = soft random lights, busier when the cane moves
+#    burst   = tap the cane and a firework bursts from the centre
+#    off     = shipping. On battery the cane stays powered down, and a shake
+#              will not turn it on. Plug it into a computer and choose another
+#              mode to use it again.
+MODE = text
 
-# When SHOW = both: how many seconds to show each one
-SECONDS = 4
-
-# Make the display wider (bigger than 1) or narrower (smaller than 1)
+# Make a swung word or picture wider (more than 1) or narrower.
 STRETCH = 1.0
 
-# Picture only: which pixels light up?
-#    dark  = the black parts of your drawing light up (best for drawing in Paint)
-#    light = the white parts light up
+# Picture only. dark = the black parts light up. light = the white parts.
 LIT = dark
 
-# Only show while the wand moves one way?   both / right / left
+# Swung word or picture. both / right / left
 PASSES = both
 
-# Turn the picture upside down?   yes / no
-# Normal hold is LED0 (accelerometer end) at the top, so leave this at no.
+# Turn the column upside down? yes / no
+# The accelerometer end is the top, so leave this at no.
 FLIP_VERTICAL = no
 
-# Which accelerometer axis is the left-right swing, and which way is positive.
-#    +x -x +y -y +z -z
-# Measured: with LED0 up and the LEDs facing you, +Y is up toward LED0 and
-# +X is to your right. +x wrote the word backwards, so the swing is -x.
-AXIS = -x
-
-# Extra left/right flip on top of AXIS. Leave at 1 unless AXIS is already right
-# and the words are still mirrored.
+# The word or picture comes out mirrored? Change 1 to -1.
 SIGN = 1
 
-# Put the wand down and, on battery, the power rail drops. A shake turns it back on.
-# The accelerometer stays powered. INT2 sits high while it is still (rail off) and
-# falls, and stays low, when any axis exceeds WAKE_G. That falling edge is what
-# brings the rail back; the program then grabs the keep-awake pin.
-# USB power holds the rail up, so unplug it to see the lights go out.
-# SLEEP_S is how many seconds it waits. WAKE_G is how hard a nudge has to be.
-SLEEP = yes
-SLEEP_S = 3
-WAKE_G = 0.25
+# Ball only. Fraction of the energy it keeps on a bounce.
+# 0 stays put. 1 returns to the same height and keeps bouncing.
+BOUNCE = 0.6
 
-# ---------------- setup / tuning (usually set once) ----------------
-
-# Lines up the left-to-right and right-to-left passes. Leave this off to see the words.
-# Turn CALIBRATE on and you should see THREE thin bars: left edge of the word,
-# the centre, and the right edge. Moving right lights the top half of the LEDs.
-# Moving left lights the bottom half. The two halves stacking into one bar means
-# the passes agree. A top half sitting beside a bottom half means they do not.
-CALIBRATE = no
-SHIFT_MS = 6
-
-# Which part of the swing keeps time:
-#    peaks = the two ends of the swing (recommended - works for any swing style)
-#    zero  = the middle of the swing (only for very smooth, gentle swings)
-#    auto  = the wand picks one from how you swing
-ANCHOR = peaks
-
-# How much of the full sweep the display uses, in percent. The ends of a swing are
-# slow and squashed, so only the middle is used. Lower = narrower and cleaner.
-WIDTH = 60
-
-# How the letters are spaced while they are being drawn.
-#    1 = constant speed (each part of the letter gets the same time)
-#    0 = smooth swing, faster through the middle of the word
-SHAPE = 1
-
-# yes = prints a report to the serial console after you stop. Leave off for normal use.
-DEBUG = no
+# On battery the cane powers off, then a shake turns it back on.
+# Text, image, ball and liquid power off after SLEEP_S seconds with no motion.
+# Rain and twinkle stay on for PLAY_S seconds from the moment they wake, then power off.
+# A tap that wakes burst also sets off the firework, and the cane sleeps when it fades.
+# USB power keeps the cane on, so unplug it to see this.
+SLEEP_S = 1
+PLAY_S = 30

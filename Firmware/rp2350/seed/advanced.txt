@@ -1,37 +1,40 @@
 # ==========================================================
-#   ADVANCED  -  leave this alone unless the picture is wrong.
-#   Same rules as settings.txt: change the word after "=", save.
+#   ADVANCED
+#   Leave this alone unless the picture is wrong.
+#   Change the word after "=", then save.
+#   A wrong line here or in settings.txt flashes every light.
 # ==========================================================
 
-# Which accelerometer axis is the left-right swing, and which way is positive.
-#    +x -x +y -y +z -z
-# Measured on this board: with the accelerometer end up and the LEDs facing you,
-# +X is to your right, and the swing that reads forwards is -x.
+# Left-right swing axis. +x -x +y -y +z -z
+# Accelerometer end up, lights facing you: +X is to your right.
+# The swing that reads forwards is -x.
 AXIS = -x
 
-# How hard a nudge has to be before a sleeping wand wakes, in g.
+# How hard a shake has to be to wake a sleeping cane, in g.
 WAKE_G = 0.25
 
-# Lines up the left-to-right and right-to-left passes. Leave this off to see the words.
-# Turn CALIBRATE on and you should see THREE thin bars: left edge of the word,
-# the centre, and the right edge. Moving right lights the top half of the LEDs.
-# Moving left lights the bottom half.
+# yes shows three bars instead of the word: left edge, centre, right edge.
+# Moving right lights the top half. Moving left lights the bottom half.
+# The two halves stacking into one bar means the two passes agree.
 CALIBRATE = no
+
+# Slide the picture later in the swing, in milliseconds.
+# Raise it a few at a time if the two directions sit side by side.
 SHIFT_MS = 6
 
-# Which part of the swing keeps time:
-#    peaks = the two ends of the swing
-#    zero  = the middle of the swing
-#    auto  = the wand picks one from how you swing
+# Which part of the swing keeps time.
+#    peaks = the two ends
+#    zero  = the middle, for a smooth gentle swing
+#    auto  = the cane picks one
 ANCHOR = peaks
 
-# How much of the full sweep the display uses, in percent.
+# Percent of the sweep used for the word or picture. The ends are slow.
 WIDTH = 60
 
-# How the letters are spaced while they are being drawn.
-#    1 = constant speed (each part of the letter gets the same time)
-#    0 = smooth swing, faster through the middle of the word
+# Letter spacing before the cane has learned the swing.
+#    1 = each part of the letter gets the same time
+#    0 = faster through the middle
 SHAPE = 1
 
-# yes = print a report to the serial console after you stop.
+# yes prints a report on the serial console after you stop swinging.
 DEBUG = no

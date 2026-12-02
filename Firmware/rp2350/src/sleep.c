@@ -161,6 +161,21 @@ int sleep_enter(double wake_g) {
     return -3;
 }
 
+void ship_enter(void) {
+    /* INT2 high turns the battery rail off. Leave keep-awake released so
+     * unplugging USB does not hold the rail on through Q4. */
+    leds_put(0);
+    stay_awake_set(1);
+    accel_ship();
+    pov_log("POV> mode off. INT2 stays high, so the battery rail stays off until a computer changes the mode.");
+    pov_log_flush();
+    accel_park_bus();
+    stay_awake_set(0);
+    sleep_ms(150);
+    pov_log("POV> still powered, so this is USB. Unplug it and the cane stays off.");
+    pov_log_flush();
+}
+
 #ifdef POV_BENCH
 int sleep_bench_ms(int ms) {
     leds_park();

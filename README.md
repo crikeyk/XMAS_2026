@@ -7,9 +7,9 @@ Persistence-of-vision candy cane. An RP2354A swings a column of 20 LEDs, timed f
 The firmware that ships is the bare-metal program in `Firmware/rp2350/`. Plugged into a computer, the cane shows up as a drive named **CANDYCANE**.
 
 - `message.txt` is the words. One line is large type. Two lines (the seed file is `MERRY` / `XMAS`) are two smaller rows.
-- `settings.txt` is the everyday file: what to show, width, which way a swing draws, upside down, mirrored words, and sleep.
-- `advanced.txt` is the tuning. The swing axis is `-x`, and letter spacing is constant speed (`SHAPE = 1`). Leave it alone unless the picture is wrong.
-- `README.txt` on the drive is the short guide for someone changing the words.
+- `settings.txt` is the everyday file. `MODE` chooses the show and defaults to `text`. The other shows are `image`, `ball`, `liquid`, `rain`, `twinkle`, `burst`, and `off` (shipping: the accelerometer holds INT2 high, so the microcontroller stays off until the cane is plugged into a computer and the mode is changed). `BOUNCE` is the fraction of bounce energy the ball keeps, from 0 to 1. At 1 it returns to the same height on every bounce. Rain and twinkle run for `PLAY_S` seconds from wake. The other shows sleep after `SLEEP_S` seconds with no motion.
+- `advanced.txt` is the tuning. The swing axis is `-x`. The wand learns how long each direction takes and draws each pass at that pace, on one shared clock. `SHIFT_MS` starts at 6. Leave it alone unless the picture is wrong.
+- `image.bmp` is the picture used when settings select image mode. Draw in black and save it as a bitmap with the same name.
 
 On battery the cane powers off after about a second with no motion. A shake turns it back on. USB power holds the rail up, so sleep can only be seen with the cable unplugged. The micro asserts keep-awake (GP21) before it reconfigures the accelerometer. INT2 is the gate of the battery switch, not a GPIO.
 
@@ -25,7 +25,9 @@ cmake -G Ninja -DPICO_BOARD=pico2 -S Firmware/rp2350 -B Firmware/rp2350/build
 cmake --build Firmware/rp2350/build
 ```
 
-Hold BOOTSEL while plugging the cane in, then copy `Firmware/rp2350/build/pov_wand.uf2` onto the `RP2350` drive. To program a pile of boards, run `Firmware/rp2350/tools/flash_bootsel_watch.py`. It copies that UF2 onto every board that enumerates in the bootloader, and it leaves a cane that is already running alone.
+The build number is `Firmware/rp2350/VERSION`. Bump it before a build you want to tell apart from the last one. What changed in each number is `Firmware/rp2350/CHANGES.md`. A cane prints `POV> fw 1` at boot and keeps the same number in `version.txt` on its drive.
+
+Hold BOOTSEL while plugging the cane in, then copy `Firmware/rp2350/build/pov_wand.uf2` onto the `RP2350` drive. To program a pile of boards, run `Firmware/rp2350/tools/flash_bootsel_watch.py`. It copies that UF2 onto every board that enumerates in the bootloader, then leaves `settings.txt`, `advanced.txt`, `message.txt`, `image.bmp` and `version.txt` on the drive. The first four come from `Firmware/rp2350/seed`. Unplug a board when the watcher says it is ready. The next board can be plugged in while the previous one is still being finished. A cane that is already running is left alone. Each board the watcher finishes is appended to `Firmware/rp2350/flashed.log` as the time, the USB serial, the firmware number, and the UF2 hash. That file stays on this machine.
 
 ## Pins
 
@@ -43,7 +45,7 @@ The accelerometer's VDD and VDDIO are on the battery net, not on the switched 3.
 
 ## CircuitPython
 
-`Firmware/archive/circuitpython/` is the v9 bring-up image, kept so it can be put back. `RESTORE.txt` there is the procedure. That image uses one `settings.txt`, sleeps after 3 seconds, and blinks the bottom LED while idle. The interpreter takes about a second and a half to reach the first letters. The wands do not ship with it.
+`Firmware/archive/circuitpython/` is the same program running under CircuitPython, kept so a cane that is still on that image can be put back. `RESTORE.txt` there is the procedure. The bare-metal build above is the firmware this tree ships.
 
 ## Other firmware in the tree
 

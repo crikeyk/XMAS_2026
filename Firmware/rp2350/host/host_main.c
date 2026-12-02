@@ -46,20 +46,20 @@ int main(int argc, char **argv) {
     memset(&s, 0, sizeof s);
     settings_defaults(&s);
     settings_parse(&s, settings_txt, "settings.txt");
-    printf("SHOW %d\nSECONDS %.6f\nSTRETCH %.6f\nLIT_DARK %d\nPASSES %d\nFLIP %d\nSIGN %d\n"
+    printf("MODE %s\nSTRETCH %.6f\nLIT_DARK %d\nPASSES %d\nFLIP %d\nSIGN %d\n"
            "SHIFT %.6f\nCAL %d\nANCHOR %d\nWIDTH %.6f\nDEBUG %d\nSLEEP %d\nSLEEP_S %.6f\n"
-           "WAKE %.6f\nINT_TEST %d\nWARNINGS %d\n",
-           (int)s.show, s.seconds, s.stretch, s.lit_dark, s.passes, s.flip, s.sign,
+           "PLAY_S %.6f\nBOUNCE %.6f\nWAKE %.6f\nINT_TEST %d\nFAULT %d\nWARNINGS %d\n",
+           mode_name(s.mode), s.stretch, s.lit_dark, s.passes, s.flip, s.sign,
            s.shift_ms, s.calibrate, (int)s.anchor, s.width, s.debug, s.sleep_on, s.sleep_s,
-           s.wake_g, s.int_test, s.warnings);
+           s.play_s, s.bounce, s.wake_g, s.int_test, s.fault, s.warnings);
 
     Frames fr;
-    s.show = SHOW_BOTH;
+    s.mode = MODE_IMAGE;
     frames_build(&s, message, (const uint8_t *)bmp, bmp_len, &fr);
-    for (int i = 0; i < fr.count; i++)
-        dump_masks(fr.name[i], fr.cols[i], fr.n[i], fr.half[i]);
+    if (fr.count) dump_masks(fr.name[0], fr.cols[0], fr.n[0], fr.half[0]);
 
-    s.show = SHOW_TEXT;
+    s.fault = 0;
+    s.mode = MODE_TEXT;
     frames_build(&s, message, NULL, 0, &fr);
     Tracker t;
     memset(&t, 0, sizeof t);

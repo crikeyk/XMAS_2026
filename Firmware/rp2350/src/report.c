@@ -1,4 +1,5 @@
 #include "report.h"
+#include "version.h"
 
 #include "log.h"
 #include "storage.h"
@@ -31,8 +32,9 @@ void report_print(const Tracker *t, const Settings *s, const Frames *frames) {
             strncat(names, frames->name[i], sizeof names - strlen(names) - 1);
         }
     }
+    pov_log("POV> fw " FW_VERSION);
     pov_log("POV> ===== run report v9: copy everything from here =====");
-    pov_log("POV> show=%s cols=%d ANCHOR=%s SHAPE=%.1f(now %.2f) SIGN=%d SHIFT=%.1fms CAL=%d PASSES=%s STRETCH=%.2f WIDTH=%d%% RANGE=16g %.2fmg/count KP=0.20 KW=0.30 KI=0.05",
+    pov_log("POV> show=%s cols=%d ANCHOR=%s SHAPE=%.1f(now %.2f) SIGN=%d SHIFT=%.1fms CAL=%d PASSES=%s STRETCH=%.2f WIDTH=%d%% RANGE=16g %.2fmg/count KP=0.32 KW=0.45 KI=0.08",
             names, n, anchor_name(t->anchor), s->shape, t->shape_eff, t->sign, s->shift_ms,
             t->calibrate, passes_name(t->passes), s->stretch, (int)(s->width + 0.5),
             t->g_per_count * 1000.0);

@@ -6,8 +6,10 @@
 #include "report.h"
 #include "sleep.h"
 #include "storage.h"
+#include "toys.h"
 #include "tracker.h"
 #include "usb_app.h"
+#include "version.h"
 
 #include "bsp/board_api.h"
 #include "pico/bootrom.h"
@@ -35,6 +37,12 @@ static void wait_ms(int ms) {
 }
 
 static void show_line(const Frames *fr) {
+    if (g_settings.fault) {
+        pov_log("POV> FAULT: %s", g_settings.fault_msg);
+        return;
+    }
+    pov_log("POV> mode %s", mode_name(g_settings.mode));
+    if (!fr->count) return;
     char names[40] = "";
     char cols[40] = "";
     for (int i = 0; i < fr->count; i++) {
@@ -56,8 +64,11 @@ static void apply_files(void) {
     settings_defaults(&g_settings);
     g_settings.warn = warn_cb;
     if (g_loaded.have_settings) settings_parse(&g_settings, g_loaded.settings, "settings.txt");
-    else pov_log("POV> no settings.txt found, using defaults");
-    if (g_loaded.have_advanced) settings_parse(&g_settings, g_loaded.advanced, "advanced.txt");
+    else settings_fail(&g_settings, "settings.txt is missing");
+    if (!g_settings.fault) {
+        if (g_loaded.have_advanced) settings_parse(&g_settings, g_loaded.advanced, "advanced.txt");
+        else settings_fail(&g_settings, "advanced.txt is missing");
+    }
     const char *msg = g_loaded.have_message ? g_loaded.message : "";
     const uint8_t *bmp = g_loaded.have_bmp ? g_loaded.bmp : NULL;
     frames_build(&g_settings, msg, bmp, g_loaded.bmp_len, &g_frames);
@@ -98,7 +109,7 @@ static void measure_gravity(double *g_out, double *bias_out) {
     double rest = g_settings.axis == 1 ? my : (g_settings.axis == 2 ? mz : mx);
     *g_out = g;
     *bias_out = g_settings.sign * g_settings.axis_sign * rest * g;
-    pov_log("POV> ready. axis %c%c  range +/-16 g, %.2f mg/count (%s). resting swing %+.3f g. Wave it briskly, left and right.",
+    pov_log("POV> fw " FW_VERSION ". axis %c%c  range +/-16 g, %.2f mg/count (%s). resting swing %+.3f g. Wave it briskly, left and right.",
             g_settings.axis_sign < 0 ? '-' : '+', "xyz"[g_settings.axis], g * 1000.0, note, *bias_out);
 }
 
@@ -147,61 +158,138 @@ int main(void) {
     measure_gravity(&g, &bias);
     memset(&g_track, 0, sizeof g_track);
     tracker_init(&g_track, &g_settings, &g_frames, pov_now(), bias, g);
-
-    if (g_settings.sleep_on) {
+    double awake_since = pov_now();
+    int shipped = 0;
+    if (!g_settings.fault && g_settings.mode == MODE_OFF) {
+        ship_enter();
+        shipped = 1;
+    } else if (!g_settings.fault && g_settings.mode == MODE_BURST) {
+        toys_reset(awake_since);
+        toys_fire_burst(awake_since);
+    } else {
+        toys_reset(awake_since);
+    }
+    if (!g_settings.fault && g_settings.mode != MODE_OFF && g_settings.sleep_on) {
         wake_int_setup(g_settings.wake_g);
-        pov_log("POV> sleep ON: lights out after %.1f s still. On battery the rail drops; motion drives INT2 low (%.3f g).",
-                g_settings.sleep_s, wake_g_actual(g_settings.wake_g));
+        pov_log("POV> sleep ON: text, image, ball and liquid sleep after %.1f s still. Burst sleeps when the firework ends. Rain and twinkle run %.0f s. On battery, stay-awake drops and INT2 high cuts power; motion drives INT2 low (%.3f g). USB keeps the rail up.",
+                g_settings.sleep_s, g_settings.play_s, wake_g_actual(g_settings.wake_g));
     }
 
     double t_rd = pov_now();
     double sleep_fail_until = -1.0;
     int shown = -1;
+    float fade[20];
 
     while (1) {
         usb_task();
         pov_log_flush();
         double now = pov_now();
-        if (now - t_rd >= 0.0025) {
-            int counts = accel_axis_counts(g_settings.axis);
-            double xr = counts * g_settings.axis_sign * g_track.g_per_count;
+        if (g_settings.fault) {
+            leds_put(((int)(now * 2.0) & 1) ? ((1u << 20) - 1u) : 0);
+            sleep_us(50000);
+        } else if (shipped) {
+            leds_put(0);
+        } else if (mode_swings(g_settings.mode)) {
+            if (now - t_rd >= 0.0025) {
+                int counts = accel_axis_counts(g_settings.axis);
+                double xr = counts * g_settings.axis_sign * g_track.g_per_count;
+                now = pov_now();
+                tracker_on_sample(&g_track, now, xr);
+                t_rd = now;
+            }
             now = pov_now();
-            tracker_on_sample(&g_track, now, xr);
-            t_rd = now;
+            int mask = tracker_mask(&g_track, now, g_settings.warnings);
+            if (g_track.log_ready) {
+                report_save_log(&g_track);
+                if (g_settings.debug) report_print(&g_track, &g_settings, &g_frames);
+                g_track.log_ready = 0;
+            }
+            if (mask != shown) {
+                leds_put((uint32_t)mask);
+                shown = mask;
+            }
+            if (!g_track.locked) sleep_us(200);
+        } else {
+            if (now - t_rd >= 0.0025) {
+                int x, y, z;
+                accel_xyz_counts(&x, &y, &z);
+                now = pov_now();
+                toys_sense(now, x * g, y * g, z * g, g_settings.mode == MODE_BURST);
+                if (g_settings.mode != MODE_RAIN && g_settings.mode != MODE_TWINKLE && toys_motion_hot())
+                    g_track.last_motion = now;
+                t_rd = now;
+            }
+            now = pov_now();
+            if (g_settings.mode == MODE_RAIN) {
+                toys_rain(now, fade);
+                leds_fade(fade);
+                shown = -1;
+            } else if (g_settings.mode == MODE_TWINKLE) {
+                toys_twinkle(now, fade);
+                leds_fade(fade);
+                shown = -1;
+            } else if (g_settings.mode == MODE_BURST) {
+                toys_burst(now, fade);
+                leds_fade(fade);
+                shown = -1;
+            } else {
+                int mask = (g_settings.mode == MODE_BALL) ? toys_ball(now, g_settings.bounce) : toys_liquid(now);
+                if (mask != shown) {
+                    leds_put((uint32_t)mask);
+                    shown = mask;
+                }
+            }
         }
+
         now = pov_now();
-        int mask = tracker_mask(&g_track, now, g_settings.warnings);
-        if (g_track.log_ready) {
-            report_save_log(&g_track);
-            if (g_settings.debug) report_print(&g_track, &g_settings, &g_frames);
-            g_track.log_ready = 0;
+        if (!g_settings.fault && !shipped && g_settings.sleep_on) {
+            int timed_out;
+            if (g_settings.mode == MODE_RAIN || g_settings.mode == MODE_TWINKLE)
+                timed_out = now - awake_since > g_settings.play_s;
+            else if (g_settings.mode == MODE_BURST) {
+                if (toys_burst_busy()) sleep_fail_until = -1.0;
+                timed_out = !toys_burst_busy();
+            } else
+                timed_out = now - g_track.last_motion > g_settings.sleep_s;
+            if (timed_out && now >= sleep_fail_until) {
+                int rc = sleep_enter(g_settings.wake_g);
+                if (rc != 0) sleep_fail_until = pov_now() + 30.0;
+                now = pov_now();
+                awake_since = now;
+                memset(&g_track, 0, sizeof g_track);
+                tracker_init(&g_track, &g_settings, &g_frames, now, bias, g);
+                toys_reset(now);
+                if (g_settings.sleep_on) wake_int_setup(g_settings.wake_g);
+                t_rd = now;
+                shown = -1;
+            }
         }
-        int idle = g_settings.sleep_on && !g_track.locked && !g_track.sess_active &&
-                   (now - g_track.last_motion > g_settings.sleep_s);
-        if (idle && now >= sleep_fail_until) {
-            int rc = sleep_enter(g_settings.wake_g);
-            if (rc != 0) sleep_fail_until = pov_now() + 30.0;
-            memset(&g_track, 0, sizeof g_track);
-            tracker_init(&g_track, &g_settings, &g_frames, pov_now(), bias, g);
-            if (g_settings.sleep_on) wake_int_setup(g_settings.wake_g);
-            t_rd = pov_now();
-            now = t_rd;
-            shown = -1;
-        }
-        if (mask != shown) {
-            leds_put((uint32_t)mask);
-            shown = mask;
-        }
+
         if (flash_disk_host_idle(500)) {
             pov_log("POV> files changed, loading them");
             if (storage_load(&g_loaded)) apply_files();
-            measure_gravity(&g, &bias);
+            int now_off = !g_settings.fault && g_settings.mode == MODE_OFF;
+            if (shipped && !now_off) {
+                stay_awake_set(1);
+                accel_unpark_bus();
+                accel_run_mode();
+                shipped = 0;
+            }
+            now = pov_now();
+            if (!now_off) measure_gravity(&g, &bias);
+            awake_since = now;
             memset(&g_track, 0, sizeof g_track);
-            tracker_init(&g_track, &g_settings, &g_frames, pov_now(), bias, g);
-            if (g_settings.sleep_on) wake_int_setup(g_settings.wake_g);
+            tracker_init(&g_track, &g_settings, &g_frames, now, bias, g);
+            toys_reset(now);
+            if (now_off) {
+                if (!shipped) ship_enter();
+                shipped = 1;
+            } else if (!g_settings.fault && g_settings.mode == MODE_BURST) {
+                toys_fire_burst(now);
+            }
+            if (!g_settings.fault && !shipped && g_settings.sleep_on) wake_int_setup(g_settings.wake_g);
             t_rd = pov_now();
             shown = -1;
         }
-        if (!g_track.locked) sleep_us(200);
     }
 }

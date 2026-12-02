@@ -12,7 +12,6 @@ typedef struct Tracker {
     int passes;
     int debug;
     double shift_s;
-    double seconds;
     double edge_flash;
     double shape;
     double shape_eff;
@@ -20,6 +19,7 @@ typedef struct Tracker {
     const Frames *frames;
 
     double phi, w, t_phi, t_c, t_last;
+    double half_dir[2];          /* seconds: [leftward, rightward], used only to draw */
     double bias, prev_a, prev_t, pk, avg_pk;
     double draw_phi, draw_w, draw_t;
     int armed, d, ev_last, locked, sess_active, out_run;

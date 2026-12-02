@@ -5,12 +5,20 @@
 #define PITCH_TEXT 0.055
 #define PITCH_IMG  0.075
 
-typedef enum { SHOW_TEXT = 0, SHOW_IMAGE = 1, SHOW_BOTH = 2 } ShowMode;
+typedef enum {
+    MODE_TEXT = 0,
+    MODE_IMAGE,
+    MODE_BALL,
+    MODE_LIQUID,
+    MODE_RAIN,
+    MODE_TWINKLE,
+    MODE_BURST,
+    MODE_OFF
+} WandMode;
 typedef enum { ANCHOR_AUTO = 0, ANCHOR_ZERO = 1, ANCHOR_PEAKS = 2 } AnchorMode;
 
 typedef struct Settings {
-    ShowMode show;
-    double seconds;
+    WandMode mode;
     double stretch;
     int lit_dark;
     int passes;          /* 0 both, 1 right, -1 left */
@@ -27,9 +35,13 @@ typedef struct Settings {
     double edge_flash;
     int sleep_on;
     double sleep_s;
+    double play_s;       /* rain and twinkle, from the moment they wake */
+    double bounce;       /* ball only: speed kept when it hits an end */
     char sleep_mode[8];
     double wake_g;
     int int_test;
+    int fault;           /* a bad settings line: flash every LED and run nothing else */
+    char fault_msg[96];
     int warnings;
     void (*warn)(const char *msg);
 } Settings;
@@ -43,8 +55,11 @@ typedef struct Frames {
 } Frames;
 
 void settings_defaults(Settings *s);
-/* Parse the whole settings file. Bad lines warn and are skipped. */
+/* The first bad line faults the cane and stops that file. */
 void settings_parse(Settings *s, const char *text, const char *filename);
+void settings_fail(Settings *s, const char *msg);
+int mode_swings(WandMode mode);
+const char *mode_name(WandMode mode);
 
 /* Build the column masks. bmp may be NULL when the picture is not needed. */
 void frames_build(Settings *s, const char *message, const uint8_t *bmp, int bmp_len, Frames *out);

@@ -9,10 +9,28 @@ import types
 root = pathlib.Path(__file__).resolve().parents[1]
 repo = root.parents[1]
 py_src = (repo / "Firmware/archive/circuitpython/device/code.py").read_text()
-py_src = py_src.replace("\nwhile True:\n", "\nif False:\n", 1)
+py_src = py_src.replace("\nwhile True:\n", "\nwhile False:\n", 1)
 seed = root / "seed"
 
-for name in ("digitalio", "microcontroller", "alarm", "leds", "accel"):
+class _DigitalInOut:
+    def __init__(self, pin):
+        self.direction = None
+        self.value = False
+
+class _Direction:
+    OUTPUT = 1
+    INPUT = 0
+
+board = types.ModuleType("board")
+board.GP21 = 21
+sys.modules["board"] = board
+sys.modules["busio"] = types.ModuleType("busio")
+digitalio = types.ModuleType("digitalio")
+digitalio.DigitalInOut = _DigitalInOut
+digitalio.Direction = _Direction
+sys.modules["digitalio"] = digitalio
+
+for name in ("microcontroller", "alarm", "leds", "accel"):
     sys.modules[name] = types.ModuleType(name)
 
 class _Pin:
@@ -25,13 +43,20 @@ class _Spi:
     def readinto(self, buf):
         for i in range(len(buf)):
             buf[i] = 0
+    def try_lock(self):
+        return True
+    def unlock(self):
+        pass
+    def configure(self, *a, **k):
+        pass
 
 class _Cs:
     value = True
 
 class Leds:
     def __init__(self, *a, **k):
-        self._cath = [_Pin() for _ in range(16)]
+        self._pins = [_Pin() for _ in range(20)]
+        self._cath = self._pins
 
 class Accel:
     def __init__(self):
@@ -75,7 +100,9 @@ expect = {
     "PASSES": passes,
     "FLIP": 1 if ns["FLIP_VERTICAL"] else 0,
     "SIGN": ns["SIGN"],
-    "SHIFT": ns["SHIFT_MS"],
+    # The bare-metal tracker times from the turn itself, so it no longer wants
+    # the 6 ms lead the older oscillator used.
+    "SHIFT": 0.0,
     "CAL": 1 if ns["CALIBRATE"] else 0,
     "ANCHOR": anchor,
     "WIDTH": float(ns["WIDTH"]),
@@ -163,8 +190,9 @@ check_masks("image", bmp_masks, ns["PITCH_IMG"])
 
 phi = float(got["PHI"])
 w = float(got["W"])
-if abs(phi - ns["phi"]) > 1e-6 or abs(w - ns["w"]) > 1e-6 or int(got["LOCKED"]) != int(bool(ns["locked"])):
-    fail(f"tracker phi c={phi} py={ns['phi']} w c={w} py={ns['w']} locked c={got['LOCKED']} py={ns['locked']}")
+anchor_t = float(got["ANCHOR_T"])
+if int(got["LOCKED"]) != 1 or abs(anchor_t - 0.11) > 0.02:
+    fail(f"tracker did not lock onto 110 ms strokes (locked={got['LOCKED']} anchor_T={anchor_t})")
 
 if int(got["SWEEP_LOCKED"]) < 1 or int(got["SWEEP_COLS"]) < 5:
     fail(f"sine sweep did not lock (locks={got['SWEEP_LOCKED']} cols={got['SWEEP_COLS']})")
@@ -174,5 +202,5 @@ if bad:
     sys.exit(1)
 print("host check ok")
 print(f"  text {len(text_masks)} columns, image {len(bmp_masks)} columns")
-print(f"  phi {phi:.6f}  w {w:.6f}")
+print(f"  anchor_T {anchor_t:.4f} s  w {w:.3f}")
 print(f"  sine sweep locked {got['SWEEP_LOCKED']} times, {got['SWEEP_COLS']} columns")

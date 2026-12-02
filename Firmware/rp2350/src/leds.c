@@ -1,6 +1,7 @@
 #include "leds.h"
 
 #include "hardware/gpio.h"
+#include "pico/stdlib.h"
 
 /* LED0 is the top, at the accelerometer end. Anode to the GPIO, cathode to ground.
  * High = on. GP19/20/22/24 are the accelerometer SPI bus, so LED19 is GP25. */
@@ -26,6 +27,19 @@ void leds_put(uint32_t mask) {
             gpio_put(led_gp[i], (mask & (1u << i)) ? 1 : 0);
     }
     shown = mask & ((1u << 20) - 1u);
+}
+
+void leds_fade(const float levels[20]) {
+    /* Pairs of these LEDs share a PWM slice, so the fade is stepped in software. */
+    for (int step = 0; step < 8; step++) {
+        float thr = step * 0.125f;
+        uint32_t mask = 0;
+        for (int i = 0; i < 20; i++) {
+            if (levels[i] > thr) mask |= 1u << i;
+        }
+        leds_put(mask);
+        sleep_us(2000);
+    }
 }
 
 void leds_park(void) {

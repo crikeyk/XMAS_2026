@@ -22,6 +22,8 @@ Firmware/ch572/build/
 Firmware/rp2350/build/
 Firmware/rp2350/build-bench/
 Firmware/rp2350/host/host_check
+Firmware/rp2350/host/host_replay
+Firmware/rp2350/flashed.log
 
 # Local checkout of https://github.com/openwch/ch570 (its own git repo)
 Firmware/third_party/
