@@ -65,10 +65,6 @@ static void apply_files(void) {
     g_settings.warn = warn_cb;
     if (g_loaded.have_settings) settings_parse(&g_settings, g_loaded.settings, "settings.txt");
     else settings_fail(&g_settings, "settings.txt is missing");
-    if (!g_settings.fault) {
-        if (g_loaded.have_advanced) settings_parse(&g_settings, g_loaded.advanced, "advanced.txt");
-        else settings_fail(&g_settings, "advanced.txt is missing");
-    }
     const char *msg = g_loaded.have_message ? g_loaded.message : "";
     const uint8_t *bmp = g_loaded.have_bmp ? g_loaded.bmp : NULL;
     frames_build(&g_settings, msg, bmp, g_loaded.bmp_len, &g_frames);
@@ -233,7 +229,9 @@ int main(void) {
                 leds_fade(fade);
                 shown = -1;
             } else {
-                int mask = (g_settings.mode == MODE_BALL) ? toys_ball(now, g_settings.bounce) : toys_liquid(now);
+                int mask = (g_settings.mode == MODE_BALL)
+                    ? toys_ball(now, g_settings.bounce, g_settings.gravity)
+                    : toys_liquid(now, g_settings.gravity, g_settings.viscosity);
                 if (mask != shown) {
                     leds_put((uint32_t)mask);
                     shown = mask;

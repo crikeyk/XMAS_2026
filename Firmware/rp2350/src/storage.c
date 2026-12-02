@@ -5,6 +5,7 @@
 #include "log.h"
 #include "seed_files.h"
 #include "usb_app.h"
+#include "version.h"
 
 #include "ff.h"
 #include "hardware/flash.h"
@@ -75,6 +76,81 @@ static int our_files_present(void) {
     return file_exists("settings.txt") || file_exists("message.txt") || file_exists("image.bmp");
 }
 
+static int keep_file(const char *name) {
+    return !strcmp(name, "settings.txt") || !strcmp(name, "message.txt") ||
+           !strcmp(name, "image.bmp");
+}
+
+/* Drop anything the flasher or an older build left behind. One name at a
+ * time, then rescan, because unlinking while reading the directory skips. */
+static void remove_junk(void) {
+    for (;;) {
+        DIR dir;
+        FILINFO info;
+        char victim[64];
+        victim[0] = 0;
+        if (f_opendir(&dir, "0:") != FR_OK) return;
+        while (f_readdir(&dir, &info) == FR_OK && info.fname[0]) {
+            if (info.fattrib & AM_DIR) continue;
+            if (keep_file(info.fname)) continue;
+            snprintf(victim, sizeof victim, "%s", info.fname);
+            break;
+        }
+        f_closedir(&dir);
+        if (!victim[0]) return;
+        char path[80];
+        snprintf(path, sizeof path, "0:%s", victim);
+        if (f_unlink(path) != FR_OK) return;
+    }
+}
+
+/* The first line names the firmware. User settings below it stay put. */
+static void stamp_settings(void) {
+    static char buf[4096];
+    static char out[4096];
+    int n = read_all("settings.txt", buf, (int)sizeof buf - 1);
+    if (n < 0 || n >= (int)sizeof buf - 1) return;
+    buf[n] = 0;
+    char want[40];
+    snprintf(want, sizeof want, "# Firmware %s", FW_VERSION);
+    int used = 0;
+    int saw = 0;
+    int changed = 0;
+    char *p = buf;
+    while (*p) {
+        char *eol = strchr(p, '\n');
+        int len = eol ? (int)(eol - p) : (int)strlen(p);
+        int firmware_line = len >= 11 && memcmp(p, "# Firmware ", 11) == 0;
+        if (firmware_line) {
+            if (!saw) {
+                int k = snprintf(out + used, sizeof out - (size_t)used, "%s\n", want);
+                if (k < 0 || used + k >= (int)sizeof out) return;
+                used += k;
+                if (len != (int)strlen(want) || memcmp(p, want, (size_t)len) != 0) changed = 1;
+                saw = 1;
+            } else {
+                changed = 1;
+            }
+        } else {
+            int take = len + (eol ? 1 : 0);
+            if (used + take >= (int)sizeof out) return;
+            memcpy(out + used, p, (size_t)take);
+            used += take;
+        }
+        if (!eol) break;
+        p = eol + 1;
+    }
+    if (!saw) {
+        char tmp[4096];
+        int k = snprintf(tmp, sizeof tmp, "%s\n%.*s", want, used, out);
+        if (k < 0 || k >= (int)sizeof tmp) return;
+        memcpy(out, tmp, (size_t)k);
+        used = k;
+        changed = 1;
+    }
+    if (changed) write_all("settings.txt", out, (unsigned)used);
+}
+
 /* FatFs writes the type string as "FAT     " for both FAT12 and FAT16, so the
  * name is the keeper. Anything not already called CANDYCANE is rebuilt. */
 static int drive_ready(void) {
@@ -112,18 +188,10 @@ int storage_init(void) {
             return 0;
         }
         seed_files();
+        stamp_settings();
     } else {
-        for (unsigned i = 0; i < g_seed_count; i++) {
-            const char *name = g_seed_files[i].name;
-            if (!strcmp(name, "version.txt")) {
-                uint8_t cur[32];
-                int n = read_all(name, cur, sizeof cur);
-                unsigned len = g_seed_files[i].len;
-                if (len > sizeof cur || n != (int)len || memcmp(cur, g_seed_files[i].data, len) != 0)
-                    write_all(name, g_seed_files[i].data, len);
-            } else if ((!strcmp(name, "blank_template.bmp") || !strcmp(name, "advanced.txt")) && !file_exists(name))
-                write_all(name, g_seed_files[i].data, g_seed_files[i].len);
-        }
+        remove_junk();
+        stamp_settings();
     }
     uint8_t kind[8];
     memset(kind, 0, sizeof kind);

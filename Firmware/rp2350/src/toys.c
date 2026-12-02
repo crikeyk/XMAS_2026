@@ -45,9 +45,9 @@ static double toy_dt(double now) {
     return dt;
 }
 
-static void bounce(double *p, double *v, double acc, double dt) {
+static void bounce(double *p, double *v, double acc, double viscosity, double dt) {
     *v += acc * dt;
-    double damp = 1.0 - 1.7 * dt;
+    double damp = 1.0 - 1.7 * viscosity * dt;
     if (damp < 0) damp = 0;
     *v *= damp;
     *p += *v * dt;
@@ -59,7 +59,9 @@ static void bounce(double *p, double *v, double acc, double dt) {
         *p = top;
         if (*v > 0) *v = -*v * 0.62;
     }
-    if (fabs(*v) < 0.2) *v = 0;
+    /* A level cane settles. Zeroing on every step froze the liquid, because a
+       real-time step is far too short for the speed to clear 0.2. */
+    if (acc == 0.0 && fabs(*v) < 0.2) *v = 0;
 }
 
 void toys_reset(double now) {
@@ -158,12 +160,12 @@ void toys_fire_burst(double now) {
     }
 }
 
-static void ball_step(double bounce, double dt) {
+static void ball_step(double bounce, double gravity, double dt) {
     double gy = accel_y;
     if (gy > 0.08) gy -= 0.08;
     else if (gy < -0.08) gy += 0.08;
     else gy = 0;
-    double acc = gy * 2.4;
+    double acc = gy * 900.0 * gravity;
     if (acc == 0.0) ball_apex = ball_p;
     ball_v += acc * dt;
     ball_p += ball_v * dt;
@@ -195,19 +197,18 @@ static void ball_step(double bounce, double dt) {
     }
 }
 
-int toys_ball(double now, double bounce) {
-    ball_step(bounce, toy_dt(now));
-    int i = clamp_led(ball_p);
-    int m = 1 << i;
-    if (ball_v > 2.5 && i + 1 < N_LED) m |= 1 << (i + 1);
-    else if (ball_v < -2.5 && i - 1 >= 0) m |= 1 << (i - 1);
-    return m;
+int toys_ball(double now, double bounce, double gravity) {
+    ball_step(bounce, gravity, toy_dt(now));
+    return 1 << clamp_led(ball_p);
 }
 
-int toys_liquid(double now) {
-    double dt = toy_dt(now);
-    double acc = accel_y * 52.0;
-    for (int i = 0; i < LIQ_N; i++) bounce(&liq_p[i], &liq_v[i], acc, dt);
+static void liquid_step(double gravity, double viscosity, double dt) {
+    double gy = accel_y;
+    if (gy > 0.08) gy -= 0.08;
+    else if (gy < -0.08) gy += 0.08;
+    else gy = 0.0;
+    double acc = gy * 390.0 * gravity;
+    for (int i = 0; i < LIQ_N; i++) bounce(&liq_p[i], &liq_v[i], acc, viscosity, dt);
     int order[LIQ_N];
     for (int i = 0; i < LIQ_N; i++) order[i] = i;
     for (int i = 1; i < LIQ_N; i++) {
@@ -239,6 +240,10 @@ int toys_liquid(double now) {
             limit = liq_p[i] + 1.0;
         }
     }
+}
+
+int toys_liquid(double now, double gravity, double viscosity) {
+    liquid_step(gravity, viscosity, toy_dt(now));
     int m = 0;
     for (int i = 0; i < LIQ_N; i++) m |= 1 << clamp_led(liq_p[i]);
     return m;

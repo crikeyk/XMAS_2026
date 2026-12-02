@@ -1,12 +1,11 @@
+# Firmware 9
 # ==========================================================
-#   WAND SETTINGS
-#   Change the word after "=", then save. The cane restarts.
+#   CANDYCANE SETTINGS
+#   Change the word after "=", then save. The candycane restarts.
 #   Lines starting with # are notes.
-#   Tuning lives in advanced.txt.
 #
-#   A wrong line in this file or in advanced.txt makes every
-#   light flash together. Nothing else runs until that line
-#   is fixed and the file is saved.
+#   A wrong line in this file makes every light flash together.
+#   Nothing else runs until that line is fixed and the file is saved.
 # ==========================================================
 
 # Which show to run.
@@ -17,18 +16,15 @@
 #    image   = the picture in image.bmp
 #              Draw in black on white and save it as a bitmap with
 #              the same name. It is scaled onto the 20 lights.
-#    ball    = one light that slides and bounces as you tilt the cane
+#    ball    = one light that slides and bounces as you tilt the candycane
 #    liquid  = several lights that pour and stack at the low end
 #    rain    = drops travel from the bottom toward the top, fading in and out
-#    twinkle = soft random lights, busier when the cane moves
-#    burst   = tap the cane and a firework bursts from the centre
-#    off     = shipping. On battery the cane stays powered down, and a shake
+#    twinkle = soft random lights, busier when the candycane moves
+#    burst   = tap the candycane and a firework bursts from the centre
+#    off     = shipping. On battery the candycane stays powered down, and a shake
 #              will not turn it on. Plug it into a computer and choose another
 #              mode to use it again.
 MODE = text
-
-# Make a swung word or picture wider (more than 1) or narrower.
-STRETCH = 1.0
 
 # Picture only. dark = the black parts light up. light = the white parts.
 LIT = dark
@@ -40,17 +36,25 @@ PASSES = both
 # The accelerometer end is the top, so leave this at no.
 FLIP_VERTICAL = no
 
-# The word or picture comes out mirrored? Change 1 to -1.
-SIGN = 1
+# Mirror the word or picture left to right? yes / no
+FLIP_HORIZONTAL = no
 
 # Ball only. Fraction of the energy it keeps on a bounce.
 # 0 stays put. 1 returns to the same height and keeps bouncing.
 BOUNCE = 0.6
 
-# On battery the cane powers off, then a shake turns it back on.
+# How hard a tilt pulls the ball and the liquid.
+# 1 is normal. 2 pulls twice as hard. 0 does not pull.
+GRAVITY = 1
+
+# Liquid only. How thick it is.
+# 1 is normal. Higher pours more slowly. 0 runs freely.
+VISCOSITY = 1
+
+# On battery the candycane powers off, then a shake turns it back on.
 # Text, image, ball and liquid power off after SLEEP_S seconds with no motion.
 # Rain and twinkle stay on for PLAY_S seconds from the moment they wake, then power off.
-# A tap that wakes burst also sets off the firework, and the cane sleeps when it fades.
-# USB power keeps the cane on, so unplug it to see this.
+# A tap that wakes burst also sets off the firework, and the candycane sleeps when it fades.
+# USB power keeps the candycane on, so unplug it to see this.
 SLEEP_S = 1
 PLAY_S = 30

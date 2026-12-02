@@ -60,6 +60,8 @@ void settings_defaults(Settings *s) {
     s->sleep_s = 1.0;
     s->play_s = 30.0;
     s->bounce = 0.6;
+    s->gravity = 1.0;
+    s->viscosity = 1.0;
     memcpy(s->sleep_mode, "light", 6);
     s->wake_g = 0.25;
 }
@@ -121,13 +123,6 @@ void settings_parse(Settings *s, const char *text, const char *filename) {
             else if (!strcmp(lv, "burst")) s->mode = MODE_BURST;
             else if (!strcmp(lv, "off")) s->mode = MODE_OFF;
             else { bad = 1; why = "use text, image, ball, liquid, rain, twinkle, burst or off"; }
-        } else if (!strcmp(key, "STRETCH")) {
-            if (num_end == val) { bad = 1; why = "not a number"; }
-            else {
-                if (num < 0.2) num = 0.2;
-                if (num > 4.0) num = 4.0;
-                s->stretch = num;
-            }
         } else if (!strcmp(key, "LIT")) {
             if (!strcmp(lv, "dark")) s->lit_dark = 1;
             else if (!strcmp(lv, "light")) s->lit_dark = 0;
@@ -139,55 +134,8 @@ void settings_parse(Settings *s, const char *text, const char *filename) {
             else { bad = 1; why = "use both, right or left"; }
         } else if (!strcmp(key, "FLIP_VERTICAL")) {
             s->flip = yes(lv);
-        } else if (!strcmp(key, "SIGN")) {
-            if (num_end == val) { bad = 1; why = "not a number"; }
-            else s->sign = num < 0 ? -1 : 1;
-        } else if (!strcmp(key, "AXIS")) {
-            const char *ap = lv;
-            int sgn = 1;
-            if (*ap == '+') ap++;
-            else if (*ap == '-') { sgn = -1; ap++; }
-            if (ap[0] && !ap[1] && (ap[0] == 'x' || ap[0] == 'y' || ap[0] == 'z')) {
-                s->axis = ap[0] - 'x';
-                s->axis_sign = sgn;
-            } else { bad = 1; why = "use +x -x +y -y +z -z"; }
-        } else if (!strcmp(key, "SHIFT_MS")) {
-            if (num_end == val) { bad = 1; why = "not a number"; }
-            else s->shift_ms = num;
-        } else if (!strcmp(key, "CALIBRATE")) {
-            s->calibrate = yes(lv);
-        } else if (!strcmp(key, "ANCHOR")) {
-            if (!strcmp(lv, "auto")) s->anchor = ANCHOR_AUTO;
-            else if (!strcmp(lv, "zero")) s->anchor = ANCHOR_ZERO;
-            else if (!strcmp(lv, "peaks")) s->anchor = ANCHOR_PEAKS;
-            else { bad = 1; why = "use auto, zero or peaks"; }
-        } else if (!strcmp(key, "SHAPE")) {
-            if (!strcmp(lv, "auto")) s->shape = -1.0;
-            else if (num_end == val) { bad = 1; why = "not a number"; }
-            else {
-                if (num < 0) num = 0;
-                if (num > 1) num = 1;
-                s->shape = num;
-            }
-        } else if (!strcmp(key, "WIDTH")) {
-            char *pct = strchr(val, '%');
-            if (pct) *pct = 0;
-            num = strtod(val, &num_end);
-            if (num_end == val) { bad = 1; why = "not a number"; }
-            else {
-                if (num < 20) num = 20;
-                if (num > 95) num = 95;
-                s->width = num;
-            }
-        } else if (!strcmp(key, "DEBUG")) {
-            s->debug = yes(lv);
-        } else if (!strcmp(key, "EDGE_FLASH")) {
-            if (num_end == val) { bad = 1; why = "not a number"; }
-            else {
-                if (num < 0) num = 0;
-                if (num > 0.2) num = 0.2;
-                s->edge_flash = num;
-            }
+        } else if (!strcmp(key, "FLIP_HORIZONTAL")) {
+            s->sign = yes(lv) ? -1 : 1;
         } else if (!strcmp(key, "SLEEP_S")) {
             if (num_end == val) { bad = 1; why = "not a number"; }
             else s->sleep_s = num < 0.2 ? 0.2 : num;
@@ -201,21 +149,20 @@ void settings_parse(Settings *s, const char *text, const char *filename) {
                 if (num > 1) num = 1;
                 s->bounce = num;
             }
-        } else if (!strcmp(key, "SLEEP_MODE")) {
-            if (strcmp(lv, "light") && strcmp(lv, "deep") && strcmp(lv, "soft")) {
-                bad = 1; why = "use light, deep or soft";
-            } else {
-                snprintf(s->sleep_mode, sizeof s->sleep_mode, "%s", lv);
-            }
-        } else if (!strcmp(key, "WAKE_G")) {
+        } else if (!strcmp(key, "GRAVITY")) {
             if (num_end == val) { bad = 1; why = "not a number"; }
             else {
-                if (num < 0.1) num = 0.1;
-                if (num > 8.0) num = 8.0;
-                s->wake_g = num;
+                if (num < 0) num = 0;
+                if (num > 10) num = 10;
+                s->gravity = num;
             }
-        } else if (!strcmp(key, "INT_TEST")) {
-            s->int_test = yes(lv);
+        } else if (!strcmp(key, "VISCOSITY")) {
+            if (num_end == val) { bad = 1; why = "not a number"; }
+            else {
+                if (num < 0) num = 0;
+                if (num > 10) num = 10;
+                s->viscosity = num;
+            }
         } else {
             snprintf(msg, sizeof msg, "%s line %d: unknown setting '%s'", file, line_no, key);
             settings_fail(s, msg);

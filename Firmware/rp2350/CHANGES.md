@@ -2,11 +2,35 @@
 
 The number in `VERSION` is the build. Bump it before building a firmware you want to tell apart from the last one. A cane shows that number in three places:
 
-- `version.txt` on the CANDYCANE drive
+- the first line of `settings.txt`, `# Firmware N`
 - the boot line, `POV> fw 1`
 - `flashed.log`, written by `tools/flash_bootsel_watch.py` as `time  serial  fw 1  <uf2 sha256>`
 
 `flashed.log` is local and is not committed. It is the list of which device got which build.
+
+## 9
+
+2026-12-03. `GRAVITY = 1` pulls five times as hard as it did in firmware 8. The ball base is 900 LED/s² per g and the liquid base is 390. The setting still defaults to 1.
+
+## 8
+
+2026-12-03. `settings.txt` has `GRAVITY` beside `BOUNCE`, and `VISCOSITY` for the liquid. Both default to 1, which is the firmware 7 speed. Gravity pulls the ball and the liquid. A higher viscosity pours more slowly.
+
+## 7
+
+2026-12-03. Ball and liquid are both about half as fast again. Ball acceleration is 180 LED/s² per g. Liquid acceleration is 78 LED/s² per g.
+
+## 6
+
+2026-12-03. The ball is one light. The extra light was a motion smear that came on whenever it moved faster than 2.5 lights a second, which is almost always at the new speed. Liquid follows a tilt: a level cane still settles, but a tipped cane keeps the speed it builds instead of clearing it on every time step.
+
+## 5
+
+2026-12-03. The settings file is the only one a person edits. Advanced settings, stretch, and `version.txt` are gone. The firmware number is the first line of `settings.txt`. `SIGN` is now `FLIP_HORIZONTAL` (`yes` or `no`). The ball accelerates at 120 LED/s² per g, so a tilt crosses the candycane in about half a second. The drive keeps `settings.txt`, `message.txt` and `image.bmp`.
+
+## 4
+
+2026-12-03. Bare metal is the firmware from here. Ball and liquid step in real time. A boot deletes every file except settings, advanced, message, image and version. `advanced.txt` starts with the firmware number.
 
 ## 3
 

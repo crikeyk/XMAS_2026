@@ -37,6 +37,8 @@ typedef struct Settings {
     double sleep_s;
     double play_s;       /* rain and twinkle, from the moment they wake */
     double bounce;       /* ball only: speed kept when it hits an end */
+    double gravity;      /* tilt pull on the ball and the liquid. 1 is normal */
+    double viscosity;    /* liquid drag. 1 is normal, higher pours more slowly */
     char sleep_mode[8];
     double wake_g;
     int int_test;

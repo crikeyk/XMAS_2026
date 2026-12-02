@@ -15,7 +15,6 @@ configure_file(${CMAKE_CURRENT_LIST_DIR}/src/version.h.in ${CMAKE_BINARY_DIR}/ve
 set(SEED_DIR ${CMAKE_CURRENT_LIST_DIR}/seed)
 set(SEED_FILES
     ${SEED_DIR}/settings.txt
-    ${SEED_DIR}/advanced.txt
     ${SEED_DIR}/message.txt
     ${SEED_DIR}/image.bmp
 )

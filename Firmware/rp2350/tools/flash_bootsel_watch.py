@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """Flash pov_wand.uf2 onto every RP2350/RP2354 that shows up in BOOTSEL,
-then leave only the four seed files on its drive.
+then leave only the seed files on its drive.
 
 The boot ROM enumerates as USB 2e8a:000f and a volume named RP2350, including
 on the RP2354. A board already running the wand (2e8a:0191, CANDYCANE) is ignored.
 Each appearance is programmed once; unplug and plug again to program it again.
-After the wand reboots, the drive is reduced to settings.txt, advanced.txt,
-message.txt, image.bmp and version.txt. The first four are copied from
-Firmware/rp2350/seed. version.txt is the number in Firmware/rp2350/VERSION.
+After the candycane reboots, the drive is reduced to settings.txt,
+message.txt and image.bmp, copied from Firmware/rp2350/seed. The firmware
+number is the first line of settings.txt, taken from Firmware/rp2350/VERSION.
 Each finished board is appended to Firmware/rp2350/flashed.log.
 """
 
 import glob
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,7 +26,7 @@ UF2 = os.path.join(_REPO, "Firmware", "rp2350", "build", "pov_wand.uf2")
 SEED = os.path.join(_REPO, "Firmware", "rp2350", "seed")
 VERSION_FILE = os.path.join(_REPO, "Firmware", "rp2350", "VERSION")
 FLASH_LOG = os.path.join(_REPO, "Firmware", "rp2350", "flashed.log")
-KEEP = ("settings.txt", "advanced.txt", "message.txt", "image.bmp", "version.txt")
+KEEP = ("settings.txt", "message.txt", "image.bmp")
 BY_ID = "/dev/disk/by-id/usb-RPI_RP2350_*-part1"
 SEED_DATA = {}
 SEED_HASH = {}
@@ -45,31 +46,85 @@ def boot_devices():
     return found
 
 
+def found_mount(dev):
+    probe = subprocess.run(
+        ["findmnt", "-n", "-o", "TARGET", "--source", dev],
+        capture_output=True,
+        text=True,
+    )
+    lines = [line.strip() for line in probe.stdout.splitlines() if line.strip()]
+    return lines[0] if lines else None
+
+
+def mount_path_from_udisks(text):
+    """udisks quotes the path with backticks when the volume was already mounted."""
+    match = re.search(r" at [`'\"]*(/[^`'\"\n]+)", text)
+    if not match:
+        return None
+    return match.group(1).rstrip(".")
+
+
+def filesystem_ready(dev):
+    probe = subprocess.run(
+        ["lsblk", "-dn", "-o", "FSTYPE", dev],
+        capture_output=True,
+        text=True,
+    )
+    return probe.stdout.strip() == "vfat"
+
+
 def mountpoint(dev):
-    deadline = time.time() + 8
-    last = "mount failed"
-    while True:
-        probe = subprocess.run(
-            ["findmnt", "-n", "-o", "TARGET", "--source", dev],
-            capture_output=True,
-            text=True,
-        )
-        target = probe.stdout.strip().splitlines()
-        if target and target[0]:
-            return target[0]
-        mounted = subprocess.run(
-            ["udisksctl", "mount", "-b", dev],
-            capture_output=True,
-            text=True,
-        )
-        text = (mounted.stdout or "") + (mounted.stderr or "")
-        for line in text.splitlines():
-            if " at " in line:
-                return line.split(" at ", 1)[1].strip().rstrip(".")
-        last = text.strip() or last
-        if time.time() >= deadline:
-            raise RuntimeError(last)
-        time.sleep(0.25)
+    """Mount dev and return its mount directory.
+
+    The candycane disk node appears before udisks knows it has a filesystem.
+    Asking for a mount in that gap either blocks with no output or fails at once.
+    Wait until the kernel can see the FAT volume, then ask once and trust findmnt
+    afterwards, including when the mount call itself times out.
+    """
+    deadline = time.time() + 30
+    last = "the drive did not mount"
+    announced = False
+    while time.time() < deadline:
+        target = found_mount(dev)
+        if target:
+            return target
+        if not filesystem_ready(dev):
+            time.sleep(0.25)
+            continue
+        if not announced:
+            print(f"{time.strftime('%H:%M:%S')}  mounting {dev}", flush=True)
+            announced = True
+            subprocess.run(
+                ["udevadm", "settle", "--timeout=5"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            target = found_mount(dev)
+            if target:
+                return target
+        try:
+            mounted = subprocess.run(
+                ["udisksctl", "mount", "-b", dev],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except subprocess.TimeoutExpired:
+            last = "udisksctl mount timed out"
+        else:
+            text = (mounted.stdout or "") + (mounted.stderr or "")
+            target = mount_path_from_udisks(text)
+            if target and os.path.isdir(target):
+                return target
+            target = found_mount(dev)
+            if target:
+                return target
+            last = " ".join(text.split()) or last
+        time.sleep(1)
+    target = found_mount(dev)
+    if target:
+        return target
+    raise RuntimeError(last)
 
 
 def wait_until_gone(dev, seconds):
@@ -122,13 +177,36 @@ def firmware_version():
         return fh.read().strip()
 
 
+def stamp_settings(data, version):
+    """Put `# Firmware N` on the first line. The rest of the file is kept."""
+    text = data.decode("utf-8")
+    nl = "\r\n" if "\r\n" in text else "\n"
+    want = "# Firmware " + version
+    lines = text.splitlines()
+    out = []
+    seen = False
+    for line in lines:
+        if line.startswith("# Firmware ") or line == "# Firmware":
+            if not seen:
+                out.append(want)
+                seen = True
+            continue
+        out.append(line)
+    if not seen:
+        out.insert(0, want)
+    body = nl.join(out)
+    if text.endswith(("\n", "\r\n")):
+        body += nl
+    return body.encode("utf-8")
+
+
 def load_seed():
+    version = firmware_version()
     for name in KEEP:
-        if name == "version.txt":
-            data = (firmware_version() + "\n").encode()
-        else:
-            with open(os.path.join(SEED, name), "rb") as fh:
-                data = fh.read()
+        with open(os.path.join(SEED, name), "rb") as fh:
+            data = fh.read()
+        if name == "settings.txt":
+            data = stamp_settings(data, version)
         SEED_DATA[name] = data
         SEED_HASH[name] = hashlib.sha256(data).hexdigest()
 
@@ -151,8 +229,9 @@ def file_hash(path):
 
 
 def reset_drive(serial):
-    """Leave only the four seed files, with the seed contents, on this wand."""
-    dev = wait_for_wand(serial, 20)
+    """Leave only the seed files, with the seed contents, on this candycane."""
+    print(f"{time.strftime('%H:%M:%S')}  {serial} waiting for the drive", flush=True)
+    dev = wait_for_wand(serial, 30)
     if not dev:
         raise RuntimeError("the CANDYCANE drive did not appear")
     target = os.path.realpath(mountpoint(dev))
@@ -215,7 +294,7 @@ def program(serial, dev):
     if not wait_until_gone(dev, 8):
         print(f"{stamp}  PROBLEM: {serial} stayed in the bootloader", flush=True)
         return False
-    print(f"{stamp}  programmed {serial}, writing the four files", flush=True)
+    print(f"{stamp}  programmed {serial}, writing the files", flush=True)
     threading.Thread(target=_finish, args=(serial,), daemon=True).start()
     return True
 
@@ -231,7 +310,7 @@ def main():
     if not os.path.isfile(UF2):
         print(f"missing firmware: {UF2}", flush=True)
         return 1
-    missing = [name for name in KEEP if name != "version.txt" and not os.path.isfile(os.path.join(SEED, name))]
+    missing = [name for name in KEEP if not os.path.isfile(os.path.join(SEED, name))]
     if missing:
         print(f"missing seed files: {', '.join(missing)}", flush=True)
         return 1
