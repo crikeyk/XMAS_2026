@@ -16,6 +16,7 @@ INT1_PIN = microcontroller.pin.GPIO23    # SC7A20 INT1 (monitor only; INT2 is th
 from leds import Leds
 from accel import Accel
 
+FW = "3CP"          # CircuitPython image of bare-metal firmware 3
 N_LED = 20
 LED_MASK = (1 << N_LED) - 1
 TOP_HALF = (1 << (N_LED // 2)) - 1          # LEDs 0..9, the top half
@@ -613,6 +614,7 @@ def reset_stats():
 
 def report(now, bias):
     n = len(Ts)
+    print("POV> fw " + FW)
     print("POV> ===== run report v8: copy everything from here =====")
     print("POV> show=%s cols=%d ANCHOR=%s SHAPE=%.1f(now %.2f) SIGN=%d SHIFT=%.1fms CAL=%d PASSES=%s STRETCH=%.2f WIDTH=%d%% RANGE=%dg %.2fmg/count KP=%.2f KW=%.2f KI=%.2f"
           % (",".join(FRAME_NAMES), N, ANCHOR, SHAPE, shape_eff, SIGN, SHIFT_MS, CALIBRATE, PASSES, STRETCH, WIDTH, RANGE_G, G * 1000, KP, KW, KI))
@@ -728,8 +730,8 @@ elif norm > 5:
     scale_note = "NOMINAL (the board was moving at startup - keep it still after saving)"
 rest_counts = mx if AXIS_NAME == "x" else (my if AXIS_NAME == "y" else mz)
 bias = SIGN * AXIS_SIGN * rest_counts * G
-print("POV> ready (v9). axis %s  range +/-%d g, %.2f mg/count (%s). resting swing %+.3f g."
-      % (AXIS, RANGE_G, G * 1000, scale_note, bias))
+print("POV> fw %s. axis %s  range +/-%d g, %.2f mg/count (%s). resting swing %+.3f g."
+      % (FW, AXIS, RANGE_G, G * 1000, scale_note, bias))
 print("POV> gravity counts x=%+.0f y=%+.0f z=%+.0f. Wave it briskly, left and right."
       % (mx, my, mz))
 print("POV> mode %s" % MODE)
