@@ -8,6 +8,22 @@ The number in `VERSION` is the build. Bump it before building a firmware you wan
 
 `flashed.log` is local and is not committed. It is the list of which device got which build.
 
+## 13
+
+2026-12-03. Text and the swing timing. The firmware reads the accelerometer when the chip says a new sample is ready, instead of on a 2.5 ms timer. The chip makes a sample every 2.5 ms, so the timer beat against it and each sample was stamped up to 2.5 ms late by a wandering amount, which blurs the letters. Timing stays on the clock if the ready flag never shows, and the boot log says which. The average delay the old read added is kept, so `SHIFT_MS` should still be right. Text now draws `" ; % & # $ @ < > [ ] | ^ \`, which used to be blank. Curly quotes and long dashes pasted from a word processor become `'`, `"` and `-` instead of three blank cells, and any other character outside plain ASCII draws as one `?`.
+
+## 12
+
+2026-12-03. The cane no longer powers down unless the accelerometer is armed to wake it. Before it drops the battery rail it reads back every wake register, twice, and tries again up to three times. If the chip still has not taken the setting it stays awake and says so in the log. Firmware 11 and earlier only printed the registers, and a log showed the chip in power-down (`ctrl1=0x00`) just before the rail was released, which would leave a cane on battery that nothing could wake. Boot now waits for the accelerometer to answer before it configures it. On USB power with no cells the first configuration was lost, and the boot log said `who=0x00`.
+
+## 11
+
+2026-12-03. The drive is 1 MB and ends where the chip ends. Firmware 10 and earlier built a 3 MB drive on a 2 MB RP2354, and a write past 1 MB wrapped around the end of the flash onto the program and bricked the cane. The flash size is now set once in `CMakeLists.txt`, the linker uses it, and the drive size comes from it. A drive built by an older firmware is rebuilt on first boot, and `settings.txt`, `message.txt` and `image.bmp` are kept.
+
+## 10
+
+2026-12-03. The LED fade for rain, twinkle and burst keeps USB serviced between its 2 ms steps. Firmware 9 blocked for 16 ms per frame, and a cane in one of those modes never enumerated, so the drive did not appear. Ball, liquid and text were not affected.
+
 ## 9
 
 2026-12-03. `GRAVITY = 1` pulls five times as hard as it did in firmware 8. The ball base is 900 LED/s² per g and the liquid base is 390. The setting still defaults to 1.

@@ -6,6 +6,8 @@ void stay_awake_set(int on);
 
 void accel_init(void);
 int accel_who(void);
+/* A new X/Y/Z sample is waiting. Reading the axes clears it. */
+int accel_drdy(void);
 void accel_write(uint8_t reg, uint8_t val);
 uint8_t accel_read(uint8_t reg);
 int accel_x_counts(void);
@@ -21,6 +23,10 @@ void accel_unpark_bus(void);
 void accel_run_mode(void);
 /* Motion interrupt on INT2, active low. low_power also drops to 50 Hz and leaves INT1 undriven. */
 void accel_wake_config(int threshold, int low_power);
+/* Read back what accel_run_mode and accel_wake_config wrote. 0 means the chip
+ * did not take it, so it could be asleep with no wake. bad_reg names the first miss. */
+int accel_run_mode_ok(void);
+int accel_wake_ok(int threshold, int low_power, int *bad_reg);
 /* Sensing off, INT2 held at its idle high so the battery rail stays off. */
 void accel_ship(void);
 int accel_int1_high(void);

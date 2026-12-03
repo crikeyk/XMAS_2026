@@ -15,6 +15,8 @@ static int host_dirty;
 static uint64_t last_host_write_us;
 
 static void __not_in_flash_func(program_block)(uint32_t offset, const uint8_t *src) {
+    /* Past the end of the chip the address wraps onto the program. */
+    if (offset < FS_FLASH_OFFSET || offset + 4096u > FS_FLASH_OFFSET + FS_FLASH_SIZE) return;
     uint32_t ints = save_and_disable_interrupts();
     flash_range_erase(offset, 4096);
     flash_range_program(offset, src, 4096);

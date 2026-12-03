@@ -87,11 +87,43 @@ void accel_init(void) {
     gpio_init(PIN_INT1);
     gpio_set_dir(PIN_INT1, GPIO_IN);
     gpio_disable_pulls(PIN_INT1);
-    accel_write(0x20, 0x77);             /* 400 Hz, X/Y/Z on */
-    accel_write(0x23, 0x88 | (3 << 4));  /* block update, high-res, +/-16 g */
+    /* With no cells fitted the chip is powered through the SPI pins, so it can
+     * take a while to answer. Writes before it answers are lost. */
+    for (int i = 0; i < 100 && accel_read(0x0F) != 0x11; i++) sleep_ms(2);
+    accel_run_mode();
 }
 
 int accel_who(void) { return accel_read(0x0F); }
+
+int accel_drdy(void) { return (accel_read(0x27) & 0x08) != 0; }
+
+int accel_run_mode_ok(void) {
+    return accel_read(0x20) == 0x77 && accel_read(0x23) == (0x88 | (3 << 4));
+}
+
+int accel_wake_ok(int threshold, int low_power, int *bad_reg) {
+    if (threshold < 1) threshold = 1;
+    if (threshold > 127) threshold = 127;
+    const struct { uint8_t reg, val; } want[] = {
+        { 0x0F, 0x11 },
+        { 0x20, low_power ? 0x4F : 0x77 },
+        { 0x21, 0x01 },
+        { 0x22, low_power ? 0x00 : 0x40 },
+        { 0x23, low_power ? (0x80 | (3 << 4)) : (0x88 | (3 << 4)) },
+        { 0x24, 0x0A },
+        { 0x25, 0x42 },
+        { 0x30, 0x2A },
+        { 0x32, (uint8_t)threshold },
+        { 0x33, low_power ? 0 : 1 },
+    };
+    for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
+        if (accel_read(want[i].reg) != want[i].val) {
+            if (bad_reg) *bad_reg = want[i].reg;
+            return 0;
+        }
+    }
+    return 1;
+}
 
 int accel_int1_high(void) { return gpio_get(PIN_INT1) ? 1 : 0; }
 

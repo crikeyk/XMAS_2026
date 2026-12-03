@@ -71,13 +71,38 @@ static void apply_files(void) {
     show_line(&g_frames);
 }
 
+/* The chip makes a sample every 2.5 ms. Reading on a fixed 2.5 ms timer beats
+ * against that clock, so the age of each sample wanders by up to 2.5 ms and the
+ * swing timing jitters. Read when the chip says a sample is waiting instead. The
+ * clock is only a fallback, in case the flag never shows. */
+#define SAMPLE_LAG_S 0.0011   /* the average age the old timed read stamped late, so SHIFT_MS stays right */
+
+static int g_drdy_seen;
+
+static int sample_due(double now, double since) {
+    if (now - since < 0.001) return 0;
+    if (accel_drdy()) {
+        g_drdy_seen++;
+        return 1;
+    }
+    return now - since >= 0.005;
+}
+
 static void measure_gravity(double *g_out, double *bias_out) {
     const double nominal = 0.008;
     double t0 = pov_now();
+    double since = t0 - 1.0;
     double sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, szz = 0;
     int cnt = 0;
+    g_drdy_seen = 0;
     while (pov_now() - t0 < 0.04) {
         int x, y, z;
+        double at = pov_now();
+        if (!sample_due(at, since)) {
+            usb_task();
+            continue;
+        }
+        since = at;
         accel_xyz_counts(&x, &y, &z);
         sx += x; sy += y; sz += z;
         sxx += (double)x * x; syy += (double)y * y; szz += (double)z * z;
@@ -105,6 +130,8 @@ static void measure_gravity(double *g_out, double *bias_out) {
     double rest = g_settings.axis == 1 ? my : (g_settings.axis == 2 ? mz : mx);
     *g_out = g;
     *bias_out = g_settings.sign * g_settings.axis_sign * rest * g;
+    pov_log("POV> accelerometer: %d samples in 40 ms (expect 16), data-ready seen %d times%s",
+            cnt, g_drdy_seen, g_drdy_seen ? "" : "  ** flag never set, timing by clock **");
     pov_log("POV> fw " FW_VERSION ". axis %c%c  range +/-16 g, %.2f mg/count (%s). resting swing %+.3f g. Wave it briskly, left and right.",
             g_settings.axis_sign < 0 ? '-' : '+', "xyz"[g_settings.axis], g * 1000.0, note, *bias_out);
 }
@@ -186,11 +213,11 @@ int main(void) {
         } else if (shipped) {
             leds_put(0);
         } else if (mode_swings(g_settings.mode)) {
-            if (now - t_rd >= 0.0025) {
+            if (sample_due(now, t_rd)) {
                 int counts = accel_axis_counts(g_settings.axis);
                 double xr = counts * g_settings.axis_sign * g_track.g_per_count;
                 now = pov_now();
-                tracker_on_sample(&g_track, now, xr);
+                tracker_on_sample(&g_track, now + SAMPLE_LAG_S, xr);
                 t_rd = now;
             }
             now = pov_now();

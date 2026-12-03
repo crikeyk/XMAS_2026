@@ -1,5 +1,7 @@
 #include "leds.h"
 
+#include "usb_app.h"
+
 #include "hardware/gpio.h"
 #include "pico/stdlib.h"
 
@@ -30,7 +32,9 @@ void leds_put(uint32_t mask) {
 }
 
 void leds_fade(const float levels[20]) {
-    /* Pairs of these LEDs share a PWM slice, so the fade is stepped in software. */
+    /* Pairs of these LEDs share a PWM slice, so the fade is stepped in software.
+     * The fade takes 16 ms, so keep USB serviced between steps or the host
+     * times out during enumeration. */
     for (int step = 0; step < 8; step++) {
         float thr = step * 0.125f;
         uint32_t mask = 0;
@@ -38,6 +42,7 @@ void leds_fade(const float levels[20]) {
             if (levels[i] > thr) mask |= 1u << i;
         }
         leds_put(mask);
+        usb_task();
         sleep_us(2000);
     }
 }

@@ -195,6 +195,20 @@ static int glyph(char ch, uint8_t out[5]) {
         {'*', {0x14, 8, 0x3E, 8, 0x14}},
         {'_', {0x40, 0x40, 0x40, 0x40, 0x40}},
         {'~', {0x0C, 0x1E, 0x3C, 0x1E, 0x0C}},
+        {'"', {0, 0x07, 0, 0x07, 0}},
+        {';', {0, 0x56, 0x36, 0, 0}},
+        {'%', {0x23, 0x13, 0x08, 0x64, 0x62}},
+        {'&', {0x36, 0x49, 0x56, 0x20, 0x50}},
+        {'#', {0x14, 0x7F, 0x14, 0x7F, 0x14}},
+        {'$', {0x24, 0x2A, 0x7F, 0x2A, 0x12}},
+        {'@', {0x32, 0x49, 0x79, 0x41, 0x3E}},
+        {'<', {0x08, 0x14, 0x22, 0x41, 0}},
+        {'>', {0, 0x41, 0x22, 0x14, 0x08}},
+        {'[', {0, 0x7F, 0x41, 0x41, 0}},
+        {']', {0, 0x41, 0x41, 0x7F, 0}},
+        {'|', {0, 0, 0x7F, 0, 0}},
+        {'^', {0x04, 0x02, 0x01, 0x02, 0x04}},
+        {'\\', {0x02, 0x04, 0x08, 0x10, 0x20}},
         {'A', {0x7E, 0x11, 0x11, 0x11, 0x7E}}, {'B', {0x7F, 0x49, 0x49, 0x49, 0x36}},
         {'C', {0x3E, 0x41, 0x41, 0x41, 0x22}}, {'D', {0x7F, 0x41, 0x41, 0x22, 0x1C}},
         {'E', {0x7F, 0x49, 0x49, 0x49, 0x41}}, {'F', {0x7F, 0x09, 0x09, 0x09, 0x01}},
@@ -221,15 +235,40 @@ static int glyph(char ch, uint8_t out[5]) {
             return 1;
         }
     }
-    memcpy(out, font[0].c, 5);
+    glyph('?', out);
     return 0;
+}
+
+/* One character of the message. Text pasted from a word processor carries
+ * curly quotes and long dashes as three bytes; each of those used to draw as
+ * three blank cells. Anything else outside ASCII draws as one '?'. */
+static char next_char(const char **pp) {
+    const unsigned char *p = (const unsigned char *)*pp;
+    unsigned char c = *p++;
+    if (c < 0x80) {
+        *pp = (const char *)p;
+        return c == '\t' ? ' ' : (char)c;
+    }
+    char out = '?';
+    if (c == 0xE2 && p[0] == 0x80 && p[1]) {
+        unsigned char k = p[1];
+        if (k == 0x98 || k == 0x99) out = '\'';
+        else if (k == 0x9C || k == 0x9D) out = '"';
+        else if (k >= 0x90 && k <= 0x95) out = '-';
+        else if (k == 0xA6) out = '.';
+        p += 2;
+    } else {
+        while ((*p & 0xC0) == 0x80) p++;
+    }
+    *pp = (const char *)p;
+    return out;
 }
 
 static int line_columns(const char *txt, uint8_t *cols, int cap) {
     int n = 0;
-    for (const char *p = txt; *p; p++) {
+    for (const char *p = txt; *p;) {
         uint8_t g[5];
-        glyph(*p, g);
+        glyph(next_char(&p), g);
         for (int i = 0; i < 5; i++) {
             if (n < cap) cols[n++] = g[i];
         }

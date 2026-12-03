@@ -139,13 +139,36 @@ int sleep_enter(double wake_g) {
      * drives INT2 low again. On USB the diode holds the rail, so we come back. */
     leds_put(0);
     stay_awake_set(1);
-    accel_wake_config(wake_threshold(wake_g), 1);
-    wait_ms(50);
-    if (!wake_arm()) {
-        pov_log("POV> PROBLEM: motion interrupt still latched; not releasing the rail");
+    int ths = wake_threshold(wake_g);
+    int bad = 0;
+    int armed = 0;
+    /* Releasing the rail with the chip not sensing leaves the cane dead until
+     * it is plugged in, so read every wake register back before and after the
+     * interrupt is armed. */
+    for (int attempt = 0; attempt < 3 && !armed; attempt++) {
+        accel_wake_config(ths, 1);
+        wait_ms(50);
+        if (!accel_wake_ok(ths, 1, &bad)) {
+            pov_log("POV> PROBLEM: accelerometer register 0x%02x did not take the wake setting", bad);
+            continue;
+        }
+        if (!wake_arm()) {
+            pov_log("POV> PROBLEM: motion interrupt still latched; not releasing the rail");
+            pov_log_flush();
+            accel_run_mode();
+            return -1;
+        }
+        if (!accel_wake_ok(ths, 1, &bad)) {
+            pov_log("POV> PROBLEM: accelerometer register 0x%02x changed while arming", bad);
+            continue;
+        }
+        armed = 1;
+    }
+    if (!armed) {
+        pov_log("POV> PROBLEM: the wake interrupt is not armed; not releasing the rail");
         pov_log_flush();
         accel_run_mode();
-        return -1;
+        return -2;
     }
     pov_log("POV> sleep accel ctrl1=0x%02x ctrl4=0x%02x", accel_read(0x20), accel_read(0x23));
     pov_log("POV> releasing stay-awake. On battery the rail drops (INT2 high).");

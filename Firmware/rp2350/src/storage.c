@@ -151,6 +151,34 @@ static void stamp_settings(void) {
     if (changed) write_all("settings.txt", out, (unsigned)used);
 }
 
+/* A drive formatted by a build that thought the flash was bigger runs past the
+ * end of the chip. FatFs does not check that, so the volume has to. */
+static int fits_flash(void) {
+    uint64_t end = (uint64_t)fs.database + (uint64_t)(fs.n_fatent - 2) * fs.csize;
+    return end <= flash_disk_blocks();
+}
+
+/* Keep what a person edits across a reformat. A file with data past the end
+ * of the chip fails to read and is dropped. */
+static struct {
+    int n[3];
+    char settings[SETTINGS_CAP];
+    char message[MESSAGE_CAP];
+    uint8_t bmp[BMP_CAP];
+} kept;
+
+static void keep_user_files(void) {
+    kept.n[0] = read_all("settings.txt", kept.settings, (int)sizeof kept.settings);
+    kept.n[1] = read_all("message.txt", kept.message, (int)sizeof kept.message);
+    kept.n[2] = read_all("image.bmp", kept.bmp, (int)sizeof kept.bmp);
+}
+
+static void restore_user_files(void) {
+    if (kept.n[0] > 0) write_all("settings.txt", kept.settings, (unsigned)kept.n[0]);
+    if (kept.n[1] > 0) write_all("message.txt", kept.message, (unsigned)kept.n[1]);
+    if (kept.n[2] > 0) write_all("image.bmp", kept.bmp, (unsigned)kept.n[2]);
+}
+
 /* FatFs writes the type string as "FAT     " for both FAT12 and FAT16, so the
  * name is the keeper. Anything not already called CANDYCANE is rebuilt. */
 static int drive_ready(void) {
@@ -168,7 +196,14 @@ int storage_init(void) {
     }
     g_msc_busy = 1;
     int ok = mount_fs();
-    if (ok && (!our_files_present() || !drive_ready())) {
+    int rescue = 0;
+    if (ok && drive_ready() && !fits_flash()) {
+        pov_log("POV> the old drive was bigger than the chip. Rebuilding it and keeping your files");
+        memset(&kept, 0, sizeof kept);
+        keep_user_files();
+        rescue = 1;
+    }
+    if (ok && (rescue || !our_files_present() || !drive_ready())) {
         unmount_fs();
         ok = 0;
     }
@@ -188,6 +223,7 @@ int storage_init(void) {
             return 0;
         }
         seed_files();
+        if (rescue) restore_user_files();
         stamp_settings();
     } else {
         remove_junk();

@@ -27,3 +27,6 @@ Firmware/rp2350/flashed.log
 
 # Local checkout of https://github.com/openwch/ch570 (its own git repo)
 Firmware/third_party/
+
+# Local toolchains, dumps and build trees
+tools_local/

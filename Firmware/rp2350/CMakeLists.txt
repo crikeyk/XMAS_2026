@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.13)
 
 set(PICO_BOARD pico2)
+# The RP2354 has 2 MB of flash inside the package. The pico2 board default is
+# 4 MB, which would let the drive run past the end of the chip and wrap onto
+# the program. This also sets the linker flash length.
+set(PICO_FLASH_SIZE_BYTES "2 * 1024 * 1024")
 include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 
 project(pov_wand C CXX ASM)
