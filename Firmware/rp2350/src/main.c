@@ -42,7 +42,7 @@ static double pov_now(void) { return (double)time_us_64() / 1000000.0; }
 /* Things worth finding in log.txt afterwards. The file is only written with no PC
  * attached, since a write behind a mounted PC can corrupt the drive, so lines wait
  * here until then. Anyone can delete or rewrite the file; nothing reads it back. */
-#define EVENT_MAX 8
+#define EVENT_MAX 12
 #define EVENT_SETTLE_S 5.0
 static char g_events[EVENT_MAX][100];
 static int g_event_n;
@@ -56,6 +56,22 @@ static void pov_event(const char *fmt, ...) {
     pov_log("POV> %s", msg);
     if (g_event_n < EVENT_MAX)
         snprintf(g_events[g_event_n++], sizeof g_events[0], "fw %s +%.0fs %s", FW_VERSION, pov_now(), msg);
+}
+
+static void events_save(int force);
+
+static void sleep_note(int attempts, int ok, const char *bad) {
+    static int notes; /* a dead chip would otherwise write flash on every refusal */
+    if (usb_host_connected() || (ok && !bad[0])) return;
+    if (notes++ >= 8) return;
+    pov_event("sleep %s, %d tries. try/step/reg/want/got:", ok ? "armed" : "FAILED", attempts);
+    char chunk[56];
+    size_t n = strlen(bad);
+    for (size_t i = 0; i < n; i += sizeof chunk - 1) {
+        snprintf(chunk, sizeof chunk, "%s", bad + i);
+        pov_event("  %s", chunk);
+    }
+    events_save(1);
 }
 
 /* force is for just before the rail drops, when a few seconds' wait would lose the lines. */
@@ -258,8 +274,10 @@ int main(void) {
     float fade[20];
     double t_mode_check = pov_now();
     int sleep_fails = 0;
+    int rail_holds = 0;
     int mode_events = 0; /* only the first few go to log.txt, or a dead chip would write flash every second */
 
+    g_sleep_note = sleep_note;
     watchdog_enable(WATCHDOG_MS, 0);
 
     while (1) {
@@ -333,13 +351,14 @@ int main(void) {
         if (!g_settings.fault && !shipped && !g_track.locked && now - t_mode_check >= RUN_MODE_CHECK_S) {
             t_mode_check = now;
             if (!accel_run_mode_ok()) {
-                int was1 = accel_read(0x20), was4 = accel_read(0x23);
+                char was[24] = "";
+                accel_dump(was);
                 int fixed = accel_run_mode();
                 const char *res = fixed ? "Restored." : "Could not restore it.";
                 if (mode_events++ < 3)
-                    pov_event("PROBLEM: accelerometer left run mode (ctrl1=0x%02x ctrl4=0x%02x). %s", was1, was4, res);
+                    pov_event("PROBLEM: accel left run mode, regs=%s %s", was, res);
                 else
-                    pov_log("POV> PROBLEM: accelerometer left run mode (ctrl1=0x%02x ctrl4=0x%02x). %s", was1, was4, res);
+                    pov_log("POV> PROBLEM: accel left run mode, regs=%s %s", was, res);
                 t_rd = pov_now();
             }
         }
@@ -354,15 +373,22 @@ int main(void) {
                 timed_out = !toys_burst_busy();
             } else
                 timed_out = now - g_track.last_motion > g_settings.sleep_s;
-            if (timed_out && now >= sleep_fail_until) {
+            /* A PC that has the drive mounted holds the rail up, so a sleep could only black the LEDs out. */
+            if (timed_out && now >= sleep_fail_until && !usb_host_connected()) {
                 events_save(1);
                 int rc = sleep_enter(g_settings.wake_g);
                 if (rc != 0) sleep_fail_until = pov_now() + 30.0;
                 /* -1 and -2 are the chip refusing to arm. -3 is the rail not
                  * dropping, which is normal on USB. */
-                if (rc == -1 || rc == -2) {
+                if (rc == -3 && !usb_host_connected()) {
+                    /* No PC, yet the rail held through the whole release: on battery that is a failed sleep. */
+                    int src = accel_read(0x31);
+                    if (rail_holds++ < 3)
+                        pov_event("PROBLEM: rail held after release, no PC (src=0x%02x mot=%.2f)", src, toys_lively());
+                    sleep_fails = 0;
+                } else if (rc == -1 || rc == -2) {
                     sleep_fails++;
-                    pov_event("PROBLEM: sleep refused (%s), %d in a row", rc == -1 ? "interrupt latched" : "wake not armed", sleep_fails);
+                    pov_event("PROBLEM: sleep refused (%s %s), %d in a row", rc == -1 ? "latched" : "not armed", sleep_why(), sleep_fails);
                 } else {
                     sleep_fails = 0;
                 }

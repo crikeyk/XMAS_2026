@@ -8,6 +8,42 @@ The number in `VERSION` is the build. Bump it before building a firmware you wan
 
 `flashed.log` is local and is not committed. It is the list of which device got which build.
 
+## 25
+
+2026-12-03. The cane no longer lights every LED during the 2 s rail release. It was meant to load the rail so it collapsed faster, but it showed as a flash before the cane went dark and looked like a bug. The LEDs stay off. If a cane on battery is seen staying on after a good arm (`rail held after release` in `log.txt`), put it back. Otherwise the same as 24.
+
+## 24
+
+2026-12-03. The sleep handler is rewritten against the SC7A20 datasheet. Nothing releases the battery rail until each step has been read back correctly: WHO_AM_I answers (it waits up to 500 ms for a chip that has gone silent), power-down, each wake register written and read straight back, then 50 Hz low-power sensing on, then the latched motion interrupt cleared, then a full readback. A chip fault restarts the sequence (up to 20 tries, 6 s); a motion interrupt that will not clear means the cane is moving, so it gives up and keeps playing. `log.txt` gets the outcome whenever anything missed or the chip was silent: `silent Nms` and one `try/step/register/wanted/got` entry per miss (steps: i chip silent, w write, a motion still latched, f final readback). The first eight per boot are kept. Otherwise the same as 23.
+
+## 23
+
+2026-12-03. Sleep arming retries up to 20 times (was 3), since the accelerometer's silent spells last about a second or more. When it finally verifies after more than one try, `log.txt` gets how many tries it took and the register=value read back on each failed one (`a` marks a failure while arming), written before the rail is released. All LEDs light for the 2 s rail release, so the load is as high as it can be and the rail has the best chance of collapsing. Otherwise the same as 22.
+
+## 22
+
+2026-12-03. The cane does not try to sleep while a PC is attached (USB enumerated and not suspended). The USB rail never drops, so the attempt only blacked the LEDs out and then relit them. Charger-only USB with no host still tries, since the port has no VBUS pin to tell it apart. Otherwise the same as 21.
+
+## 21
+
+2026-12-03. `log.txt` from fw 20 showed CTRL2 (0x21) stuck at 0x0a and CTRL3 (0x22) reading 0x42, with the chip's CTRL1 falling to 0x00 and `accel_run_mode` unable to put it back. Those two values are what firmware writes to 0x24 and 0x25, so register writes may be landing at the wrong address. That also explains a ball that comes back stationary after a refused sleep: 0x0a sets the data high-pass bit and gravity vanishes. The "left run mode" log line now dumps registers 0x1F-0x25 and 0x30-0x33 in hex (11 bytes), and a restore that fails twice reloads the chip from its own memory (CTRL5 BOOT) and tries again. Cause not found yet.
+
+## 20
+
+2026-12-03. The sleep setup runs with the SPI clock at 50 kHz instead of 1 MHz (the normal clock returns when it finishes or refuses). `log.txt` from fw 18 showed CTRL2 reading back as 0x0a and 0x02 instead of 0x01 during the sleep arm, which looks like noise on the bus; the cane was being held, and a slower clock gives it much more margin. Otherwise the same as 19.
+
+## 19
+
+2026-12-03. A cane that had refused a sleep came back with the ball moving at about 1% speed. Suspected cause, not confirmed: the accelerometer's CTRL2 (0x21) was corrupted. The data high-pass bit removes gravity, so the ball barely moves. Nothing checked that register after a refused sleep. Run mode now writes and checks CTRL2, so the once-a-second check repairs it, and the log line shows `c1 c2 c4`. Otherwise the same as 18.
+
+## 18
+
+2026-12-03. `log.txt` from a cane that kept relighting after its sleep timeout showed the real cause is refused sleeps (`wake not armed`, `interrupt latched`), not the rail holding (see 17). Each refused sleep now logs what it saw: the accelerometer register and the value it read back, or the interrupt source. Otherwise the same as 17.
+
+## 17
+
+2026-12-03. Sleep on battery: the cane turned off after the timeout, came straight back on, and then never slept again. The rail was released for only 150 ms, which can be shorter than the rail takes to fall with the LEDs off, so the cane re-latched itself. The release now lasts 2 s. If the rail still holds with no PC attached, `log.txt` gets `rail held after release, no PC` with the accelerometer interrupt source and the motion level (the first three per boot). Not yet tested on battery.
+
 ## 16
 
 2026-12-03. `log.txt` on the drive now records things that went wrong, so a cane that misbehaved on battery can be read afterwards. Each line is `fw N +Ts message`, T being seconds since that boot. It records a restart by the watchdog (stalled loop) or after three failed sleeps, the accelerometer not answering at boot, the accelerometer leaving run mode (the first three per boot), and each refused sleep. It is only written with no PC attached, because a write behind a mounted PC can corrupt the drive, so nothing is recorded while plugged in. It keeps the last 30 lines. A boot no longer deletes `log.txt`. The file is for people only: deleting it or writing junk into it is harmless and the cane makes a new one. Otherwise the same as 15.

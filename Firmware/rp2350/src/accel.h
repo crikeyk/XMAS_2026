@@ -18,6 +18,8 @@ int accel_axis_counts(int axis);
 void accel_pins_idle(void);
 /* Freeze SCK and MOSI with CS high so a dying rail cannot clock a new mode in. */
 void accel_park_bus(void);
+/* Drop the SPI clock to 50 kHz for the wake setup, or put it back to 1 MHz. */
+void accel_spi_slow(int slow);
 void accel_unpark_bus(void);
 /* 400 Hz high-res, the mode used while the wand is drawing. Reads it back and
  * writes again up to 3 times. 0 means the chip never took it. */
@@ -27,6 +29,8 @@ void accel_wake_config(int threshold, int low_power);
 /* Read back what accel_run_mode and accel_wake_config wrote. 0 means the chip
  * did not take it, so it could be asleep with no wake. bad_reg names the first miss. */
 int accel_run_mode_ok(void);
+/* Registers 0x1F-0x25 and 0x30-0x33 as hex, for the log. out needs 24 bytes. */
+void accel_dump(char *out);
 int accel_wake_ok(int threshold, int low_power, int *bad_reg);
 /* Sensing off, INT2 held at its idle high so the battery rail stays off. */
 void accel_ship(void);

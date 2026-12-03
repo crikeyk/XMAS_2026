@@ -12,7 +12,7 @@ The firmware that ships is the bare-metal program in `Firmware/rp2350/`. Plugged
 - `log.txt` is written by the cane, not by you. It lists restarts and chip problems, one line each, and the swing summaries, but only while no computer is attached, so a cane that misbehaved on battery can be read once it is plugged in. It is safe to delete or edit; the cane starts a new one.
 - `image.bmp` is the picture used when settings select image mode. Draw in black and save it as a bitmap with the same name.
 
-On battery the cane powers off after about a second with no motion. A shake turns it back on. USB power holds the rail up, so sleep can only be seen with the cable unplugged. The micro asserts keep-awake (GP21) before it reconfigures the accelerometer. INT2 is the gate of the battery switch, not a GPIO.
+On battery the cane powers off after about a second with no motion. A shake turns it back on. USB power holds the rail up, so sleep can only be seen with the cable unplugged. The cane does not try to sleep while a PC has it mounted. Before it drops the rail it checks the accelerometer is answering, writes each wake register and reads it straight back, clears the latched motion interrupt and reads everything once more. A miss is logged to `log.txt` with the try, step, register, wanted and got values, and the cane keeps playing instead of sleeping. The micro asserts keep-awake (GP21) before it reconfigures the accelerometer. INT2 is the gate of the battery switch, not a GPIO.
 
 A later UF2 update does not wipe the drive. The filesystem starts 1 MB into the flash. The first boot on a drive that is not already labeled CANDYCANE reformats it and writes the seed files, which replaces a CircuitPython volume.
 

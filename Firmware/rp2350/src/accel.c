@@ -1,4 +1,5 @@
 #include "accel.h"
+#include <stdio.h>
 
 #include "hardware/gpio.h"
 #include "hardware/spi.h"
@@ -98,7 +99,7 @@ int accel_who(void) { return accel_read(0x0F); }
 int accel_drdy(void) { return (accel_read(0x27) & 0x08) != 0; }
 
 int accel_run_mode_ok(void) {
-    return accel_read(0x20) == 0x77 && accel_read(0x23) == (0x88 | (3 << 4));
+    return accel_read(0x20) == 0x77 && accel_read(0x21) == 0x01 && accel_read(0x23) == (0x88 | (3 << 4));
 }
 
 int accel_wake_ok(int threshold, int low_power, int *bad_reg) {
@@ -135,12 +136,27 @@ void accel_pins_idle(void) {
     gpio_set_dir(PIN_CS, GPIO_OUT);
 }
 
+void accel_dump(char *out) {
+    static const uint8_t regs[] = {0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x30, 0x31, 0x32, 0x33};
+    for (unsigned i = 0; i < sizeof regs; i++) {
+        sprintf(out, "%02x", accel_read(regs[i]));
+        out += 2;
+    }
+}
+
 int accel_run_mode(void) {
     for (int i = 0; i < 3; i++) {
         accel_write(0x20, 0x77);
+        accel_write(0x21, 0x01); /* a stray write can set the data high-pass, which removes gravity */
         accel_write(0x23, 0x88 | (3 << 4));
         if (accel_run_mode_ok()) return 1;
         sleep_ms(2);
+        if (i == 1) {
+            /* Writes are not taking. Reload the chip from its own memory and start clean. */
+            accel_write(0x24, 0x80);
+            sleep_ms(10);
+            accel_write(0x24, 0x00);
+        }
     }
     return 0;
 }
@@ -175,6 +191,8 @@ void accel_ship(void) {
     accel_read(0x35);
     accel_write(0x25, 0x02);                 /* active low, nothing routed: idle INT2 is high */
 }
+
+void accel_spi_slow(int slow) { spi_set_baudrate(spi0, slow ? 50 * 1000 : 1000 * 1000); }
 
 void accel_park_bus(void) {
     gpio_put(PIN_CS, 1);
