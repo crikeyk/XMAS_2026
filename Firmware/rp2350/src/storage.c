@@ -293,23 +293,23 @@ void storage_save_log(const char *line) {
         g_msc_busy = 0;
         return;
     }
-    char old[3072];
+    static char old[6144]; /* static: this is too big for the stack */
     int n = read_all("log.txt", old, (int)sizeof old - 1);
     if (n < 0) n = 0;
     old[n] = 0;
-    char *lines[32];
+    static char *lines[64];
     int count = 0;
     char *p = old;
-    while (*p && count < 31) {
+    while (*p && count < 63) {
         lines[count++] = p;
         char *nl = strchr(p, '\n');
         if (!nl) break;
         *nl = 0;
         p = nl + 1;
     }
-    char fresh[4096];
+    static char fresh[6144];
     int used = 0;
-    int start = count > 29 ? count - 29 : 0;
+    int start = count > 59 ? count - 59 : 0;
     for (int i = start; i < count; i++) {
         if (!lines[i][0]) continue;
         int k = snprintf(fresh + used, sizeof fresh - (size_t)used, "%s\n", lines[i]);

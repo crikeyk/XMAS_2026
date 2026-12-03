@@ -34,7 +34,7 @@ void report_print(const Tracker *t, const Settings *s, const Frames *frames) {
     }
     pov_log("POV> fw " FW_VERSION);
     pov_log("POV> ===== run report v9: copy everything from here =====");
-    pov_log("POV> show=%s cols=%d ANCHOR=%s SHAPE=%.1f(now %.2f) SIGN=%d SHIFT=%.1fms CAL=%d PASSES=%s STRETCH=%.2f WIDTH=%d%% RANGE=16g %.2fmg/count KP=0.32 KW=0.45 KI=0.08",
+    pov_log("POV> show=%s cols=%d ANCHOR=%s SHAPE=%.1f(now %.2f) SIGN=%d SHIFT=%.1fms CAL=%d PASSES=%s STRETCH=%.2f WIDTH=%d%% RANGE=16g %.2fmg/count KP=0.50 KW=0.90 KI=0.08",
             names, n, anchor_name(t->anchor), s->shape, t->shape_eff, t->sign, s->shift_ms,
             t->calibrate, passes_name(t->passes), s->stretch, (int)(s->width + 0.5),
             t->g_per_count * 1000.0);
@@ -106,9 +106,10 @@ void report_save_log(const Tracker *t) {
     double rms = sqrt(es / t->n_stat);
     int tot = t->n_cols + t->n_skips;
     double skip = tot ? 100.0 * t->n_skips / tot : 0;
-    char line[180];
+    char line[200];
     snprintf(line, sizeof line,
-             "t=%.0fs half=%.0fms sd=%.0f pace=%.2fHz surprise=%.1fms peak=%.1fg skip=%.0f%% out=%d reacq=%d",
-             t->log_now, mean, sd, mean > 0 ? 500.0 / mean : 0, rms, ps / t->n_stat, skip, t->n_out, t->n_reacq);
+             "t=%.0fs half=%.0fms sd=%.0f pace=%.2fHz surprise=%.1fms peak=%.1fg skip=%.0f%% out=%d reacq=%d locks=%d gaveup=%d",
+             t->log_now, mean, sd, mean > 0 ? 500.0 / mean : 0, rms, ps / t->n_stat, skip, t->n_out, t->n_reacq,
+             t->n_locks, t->n_to);
     storage_save_log(line);
 }

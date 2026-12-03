@@ -8,6 +8,22 @@ The number in `VERSION` is the build. Bump it before building a firmware you wan
 
 `flashed.log` is local and is not committed. It is the list of which device got which build.
 
+## 31
+
+2026-12-03. A longer `log.txt` for a day of use on battery. It keeps the last 59 lines (was 29) and holds 6 KB. Each swing line now ends with `locks=` (how many times the tracker locked) and `gaveup=` (how many locks timed out). The first line after every boot says whether gravity was measured, so a wake in the middle of a swing shows up. Together with the `stall` lines from 27 (the worst gap between loop passes while locked, only if over 12 ms) this is enough to tell a stalled loop from a tracker restart. Otherwise the same as 30.
+
+## 30
+
+2026-12-03. The text scrambled for a moment now and then in the middle of a swing and recovered. Traces of a swung cane (a hand wave, not a steady swing) showed the swing speeds up and slows down by 5 to 10% per half-swing and the two directions are unequal, so the tracker's phase error passed its limit twice in a row and it restarted from the last peak. The tracker now follows speed changes faster: `KP` 0.32 to 0.5, `KW` 0.45 to 0.9, `DIR_ALPHA` 0.4 to 0.8. Replaying three recorded traces through a Python copy of the tracker (which matched the cane's own accept/reject decisions on 209 of 212 events) gave 26 restarts with fw 29's settings, 9 with these, at the same timing error (18 ms rms). Otherwise the same as 29.
+
+## 29
+
+2026-12-03. Text scrambled for the first moments of every swing. A trace of a swung cane showed the tracker locking on the first gap between peaks, which after a pause is mostly the pause: the first lock was 4 to 8 times too slow on most acquisitions, and it drew at the wrong speed for 2 to 4 peaks until it corrected. It now waits for a second gap within 40% of the first before it locks and draws, which costs about one peak (around 100 ms). Otherwise the same as 27.
+
+## 27
+
+2026-12-03. Text that scattered or froze for a moment on battery. A refused sleep (the cane was still moving) no longer wipes the swing tracker, so the text does not have to re-lock. Log lines queued for `log.txt` are no longer written while a swing is locked: the flash write froze the LEDs on one column for a moment. A boot in the middle of a swing (the shake that woke it) used to take the nominal gravity scale and a made-up resting offset; it now uses no offset and measures gravity again once the cane is still. Logging, temporary: after each swing, `log.txt` gets `stall loop=Nms usb=N ev=N spi=N`, the worst gap between passes of the main loop while locked, and how much of it was USB, the log write and the accelerometer read. Only written if the worst gap was over 12 ms. Otherwise the same as 26.
+
 ## 26
 
 2026-12-03. Ball and liquid only sleep once they have stopped as well as the cane. After `sleep_s` without cane motion it also waits until the lit LEDs move slower than 0.5 LED/s for `sleep_s`. If they never settle (`bounce` of 1 or more, or a slow drift on a level cane) it sleeps 10 s after the last cane motion (or `sleep_s`, if that is longer). Other modes are unchanged. Otherwise the same as 25.

@@ -78,7 +78,7 @@ static void sleep_note(int attempts, int ok, const char *bad) {
 /* force is for just before the rail drops, when a few seconds' wait would lose the lines. */
 static void events_save(int force) {
     if (!g_event_n || usb_host_connected()) return;
-    if (!force && pov_now() < EVENT_SETTLE_S) return;
+    if (!force && (pov_now() < EVENT_SETTLE_S || g_track.locked)) return; /* a flash write mid-swing freezes the LEDs */
     for (int i = 0; i < g_event_n; i++) storage_save_log(g_events[i]);
     g_event_n = 0;
 }
@@ -153,7 +153,7 @@ static int sample_due(double now, double since) {
     return now - since >= 0.005;
 }
 
-static void measure_gravity(double *g_out, double *bias_out) {
+static int measure_gravity(double *g_out, double *bias_out) {
     const double nominal = 0.008;
     double t0 = pov_now();
     double since = t0 - 1.0;
@@ -181,24 +181,30 @@ static void measure_gravity(double *g_out, double *bias_out) {
     double jitter = sqrt(fmax(0.0, sxx / cnt - mx * mx) + fmax(0.0, syy / cnt - my * my) + fmax(0.0, szz / cnt - mz * mz));
     double g = nominal;
     const char *note = "nominal";
+    int measured = 0;
+    int moving = 0;
     if (norm > 5 && jitter < 0.05 * norm) {
         double g_meas = 1.0 / norm;
         if (g_meas > 0.0003 && g_meas < 0.05) {
             g = g_meas;
             note = "measured from gravity";
+            measured = 1;
         } else {
             note = "NOMINAL (gravity reading looked wrong)";
         }
     } else if (norm > 5) {
         note = "NOMINAL (the board was moving at startup - keep it still after saving)";
+        moving = 1;
     }
     double rest = g_settings.axis == 1 ? my : (g_settings.axis == 2 ? mz : mx);
     *g_out = g;
-    *bias_out = g_settings.sign * g_settings.axis_sign * rest * g;
+    /* A reading taken while moving says nothing about the resting offset. */
+    *bias_out = moving ? 0.0 : g_settings.sign * g_settings.axis_sign * rest * g;
     pov_log("POV> accelerometer: %d samples in 40 ms (expect 16), data-ready seen %d times%s",
             cnt, g_drdy_seen, g_drdy_seen ? "" : "  ** flag never set, timing by clock **");
     pov_log("POV> fw " FW_VERSION ". axis %c%c  range +/-16 g, %.2f mg/count (%s). resting swing %+.3f g. Wave it briskly, left and right.",
             g_settings.axis_sign < 0 ? '-' : '+', "xyz"[g_settings.axis], g * 1000.0, note, *bias_out);
+    return measured;
 }
 
 int main(void) {
@@ -249,7 +255,9 @@ int main(void) {
         pov_log("POV> INT_TEST is not used on this board. INT2 switches the battery, it is not a pin.");
 
     double g = 0.008, bias = 0;
-    measure_gravity(&g, &bias);
+    int g_ok = measure_gravity(&g, &bias);
+    /* The first line of a boot on battery says whether it woke mid-swing: a swing that starts the cane leaves gravity unmeasured. */
+    pov_event("boot, gravity %s", g_ok ? "measured" : "NOT measured (moving)");
     memset(&g_track, 0, sizeof g_track);
     tracker_init(&g_track, &g_settings, &g_frames, pov_now(), bias, g);
     double awake_since = pov_now();
@@ -277,6 +285,9 @@ int main(void) {
     double t_mode_check = pov_now();
     int sleep_fails = 0;
     int rail_holds = 0;
+    double t_regrav = pov_now();
+    double t_loop = -1.0; /* start of the previous pass, while locked */
+    double st_loop = 0, st_usb = 0, st_ev = 0, st_acc = 0; /* worst stalls this swing, seconds */
     int mode_events = 0; /* only the first few go to log.txt, or a dead chip would write flash every second */
 
     g_sleep_note = sleep_note;
@@ -284,10 +295,18 @@ int main(void) {
 
     while (1) {
         watchdog_update();
+        double t_a = pov_now();
         usb_task();
         pov_log_flush();
+        double t_b = pov_now();
         events_save(0);
         double now = pov_now();
+        if (g_track.locked && t_loop >= 0.0) {
+            if (t_a - t_loop > st_loop) st_loop = t_a - t_loop;
+            if (t_b - t_a > st_usb) st_usb = t_b - t_a;
+            if (now - t_b > st_ev) st_ev = now - t_b;
+        }
+        t_loop = g_track.locked ? t_a : -1.0;
         if (g_settings.fault) {
             leds_put(((int)(now * 2.0) & 1) ? ((1u << 20) - 1u) : 0);
             sleep_us(1000); /* USB must be serviced every few ms or a cold boot into a fault never enumerates */
@@ -295,7 +314,9 @@ int main(void) {
             leds_put(0);
         } else if (mode_swings(g_settings.mode)) {
             if (sample_due(now, t_rd)) {
+                double t_s = pov_now();
                 int counts = accel_axis_counts(g_settings.axis);
+                if (g_track.locked && pov_now() - t_s > st_acc) st_acc = pov_now() - t_s;
                 double xr = counts * g_settings.axis_sign * g_track.g_per_count;
                 now = pov_now();
                 tracker_on_sample(&g_track, now + SAMPLE_LAG_S, xr);
@@ -305,6 +326,13 @@ int main(void) {
             int mask = tracker_mask(&g_track, now, g_settings.warnings);
             if (g_track.log_ready) {
                 report_save_log(&g_track);
+                if (st_loop > 0.012) {
+                    char line[80];
+                    snprintf(line, sizeof line, "stall loop=%.0fms usb=%.0f ev=%.0f spi=%.0f", st_loop * 1000.0,
+                             st_usb * 1000.0, st_ev * 1000.0, st_acc * 1000.0);
+                    storage_save_log(line);
+                }
+                st_loop = st_usb = st_ev = st_acc = 0;
                 if (g_settings.debug) report_print(&g_track, &g_settings, &g_frames);
                 g_track.log_ready = 0;
             }
@@ -313,6 +341,16 @@ int main(void) {
                 shown = mask;
             }
             if (!g_track.locked) sleep_us(200);
+            /* A boot in the middle of a swing (the shake that woke it) cannot measure gravity. Try again once it is still. */
+            if (!g_ok && !g_track.locked && now - g_track.last_motion > 0.4 && now - t_regrav > 1.0) {
+                t_regrav = now;
+                g_ok = measure_gravity(&g, &bias);
+                if (g_ok) {
+                    g_track.g_per_count = g;
+                    g_track.bias = bias;
+                }
+                t_rd = pov_now();
+            }
         } else {
             if (now - t_rd >= 0.0025) {
                 int x, y, z;
@@ -411,8 +449,11 @@ int main(void) {
                 }
                 now = pov_now();
                 awake_since = now;
-                memset(&g_track, 0, sizeof g_track);
-                tracker_init(&g_track, &g_settings, &g_frames, now, bias, g);
+                /* A refusal means the cane was moving, so the swing it was tracking is still good. */
+                if (rc != -1) {
+                    memset(&g_track, 0, sizeof g_track);
+                    tracker_init(&g_track, &g_settings, &g_frames, now, bias, g);
+                }
                 toys_reset(now);
                 t_toy_moving = now;
                 if (g_settings.sleep_on) wake_int_setup(g_settings.wake_g);
@@ -435,7 +476,7 @@ int main(void) {
                 shipped = 0;
             }
             now = pov_now();
-            if (!now_off) measure_gravity(&g, &bias);
+            if (!now_off) g_ok = measure_gravity(&g, &bias);
             awake_since = now;
             memset(&g_track, 0, sizeof g_track);
             tracker_init(&g_track, &g_settings, &g_frames, now, bias, g);

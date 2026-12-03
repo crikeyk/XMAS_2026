@@ -7,10 +7,10 @@
 #define PI 3.14159265358979323846
 #define TWO_PI (2.0 * PI)
 #define THRESH 0.4
-#define KP 0.32
-#define KW 0.45
+#define KP 0.5
+#define KW 0.9
 #define KI 0.08
-#define DIR_ALPHA 0.4
+#define DIR_ALPHA 0.8
 #define BIAS_RATE 1.5
 #define E_MAX 1.2
 #define OUT_MAX 2
@@ -20,6 +20,8 @@
 #define MIN_HALF 0.04
 #define MAX_HALF 1.2
 #define MOTION_G 0.25
+#define LOCK_AGREE_LO 0.6
+#define LOCK_AGREE_HI 1.67
 
 static double wrap_pi(double e) {
     while (e > PI) e -= TWO_PI;
@@ -136,7 +138,13 @@ static void handle_event(Tracker *t, double tc, int ev) {
         if (half < MIN_HALF) {
             t->n_odd++;
             accept = 0;
-        } else if (half < MAX_HALF) {
+        } else if (half >= MAX_HALF) {
+            t->gap_prev = 0;
+        } else if (!(t->gap_prev > 0 && half > LOCK_AGREE_LO * t->gap_prev && half < LOCK_AGREE_HI * t->gap_prev)) {
+            /* The first gap after a pause is usually the pause. Lock on the second one that agrees with it,
+             * or the text is drawn at the wrong speed until the tracker corrects itself. */
+            t->gap_prev = half;
+        } else {
             t->half_dir[0] = t->half_dir[1] = half;
             t->w = PI / half;
             t->phi = target;
@@ -307,6 +315,7 @@ void tracker_on_sample(Tracker *t, double now, double xr) {
 int tracker_mask(Tracker *t, double now, int warnings) {
     if (t->locked && t->w > 0 && now - t->t_c > HOLD * PI / t->w) {
         t->locked = 0;
+        t->gap_prev = 0;
         t->n_to++;
         t->avg_pk = 0;
         t->pdir = 0;

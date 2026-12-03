@@ -46,6 +46,7 @@ typedef struct Tracker {
     int log_ready;
     double log_now;
     double g_per_count;
+    double gap_prev; /* the last gap between opposite events while unlocked, to confirm a lock */
 } Tracker;
 
 void tracker_init(Tracker *t, const Settings *s, const Frames *frames, double now, double bias, double g_per_count);
