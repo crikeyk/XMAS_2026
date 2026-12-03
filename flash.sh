@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 
 version=$(tr -d '[:space:]' < Firmware/rp2350/VERSION)
 uf2=Firmware/rp2350/build/pov_wand.uf2
+[[ -f "$uf2" ]] || uf2=Firmware/rp2350/release/pov_wand.uf2
 if [[ ! -f "$uf2" ]]; then
     echo "missing $uf2" >&2
     echo "build the firmware before running this" >&2
