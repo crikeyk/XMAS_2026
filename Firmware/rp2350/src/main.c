@@ -37,6 +37,7 @@ static double pov_now(void) { return (double)time_us_64() / 1000000.0; }
 #define WATCHDOG_MS 8000
 #define SLEEP_FAILS_BEFORE_REBOOT 3
 #define RUN_MODE_CHECK_S 1.0
+#define TOY_SETTLE_MAX_S 10.0 /* a ball that never settles (bounce 1 or more) sleeps this long after the last motion */
 #define SLEEP_FAIL_MAGIC 0x534C4650u /* 'SLFP', in a watchdog scratch register across the reboot */
 
 /* Things worth finding in log.txt afterwards. The file is only written with no PC
@@ -269,6 +270,7 @@ int main(void) {
     }
 
     double t_rd = pov_now();
+    double t_toy_moving = pov_now(); /* last time the ball or liquid was still moving */
     double sleep_fail_until = -1.0;
     int shown = -1;
     float fade[20];
@@ -342,6 +344,7 @@ int main(void) {
                     leds_put((uint32_t)mask);
                     shown = mask;
                 }
+                if (!toys_at_rest()) t_toy_moving = now;
             }
         }
 
@@ -371,8 +374,14 @@ int main(void) {
             else if (g_settings.mode == MODE_BURST) {
                 if (toys_burst_busy()) sleep_fail_until = -1.0;
                 timed_out = !toys_burst_busy();
-            } else
-                timed_out = now - g_track.last_motion > g_settings.sleep_s;
+            } else {
+                double idle = now - g_track.last_motion;
+                timed_out = idle > g_settings.sleep_s;
+                /* The ball and liquid keep moving after the cane stops, so wait for them too. */
+                if (timed_out && (g_settings.mode == MODE_BALL || g_settings.mode == MODE_LIQUID))
+                    timed_out = now - t_toy_moving > g_settings.sleep_s ||
+                                idle > fmax(TOY_SETTLE_MAX_S, g_settings.sleep_s);
+            }
             /* A PC that has the drive mounted holds the rail up, so a sleep could only black the LEDs out. */
             if (timed_out && now >= sleep_fail_until && !usb_host_connected()) {
                 events_save(1);
@@ -405,6 +414,7 @@ int main(void) {
                 memset(&g_track, 0, sizeof g_track);
                 tracker_init(&g_track, &g_settings, &g_frames, now, bias, g);
                 toys_reset(now);
+                t_toy_moving = now;
                 if (g_settings.sleep_on) wake_int_setup(g_settings.wake_g);
                 t_rd = now;
                 shown = -1;
@@ -430,6 +440,7 @@ int main(void) {
             memset(&g_track, 0, sizeof g_track);
             tracker_init(&g_track, &g_settings, &g_frames, now, bias, g);
             toys_reset(now);
+            t_toy_moving = now;
             if (now_off) {
                 if (!shipped) ship_enter();
                 shipped = 1;

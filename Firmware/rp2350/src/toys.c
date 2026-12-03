@@ -10,7 +10,7 @@
 #define SPARK_N 10
 
 static uint32_t rng = 1;
-static double toy_t, accel_y, toy_motion;
+static double toy_t, accel_y, toy_motion, toy_speed;
 static double lp_x, lp_y, lp_z, prev_t;
 static int lp_ready;
 static double ball_p = 9.5, ball_v, ball_apex = 9.5;
@@ -67,7 +67,7 @@ static void bounce(double *p, double *v, double acc, double viscosity, double dt
 void toys_reset(double now) {
     rng = (uint32_t)(now * 1000000.0) | 1u;
     toy_t = prev_t = now;
-    accel_y = toy_motion = 0;
+    accel_y = toy_motion = toy_speed = 0;
     lp_ready = 0;
     ball_p = 9.5;
     ball_v = 0;
@@ -134,6 +134,9 @@ void toys_sense(double now, double gx, double gy, double gz, int burst_mode) {
 int toys_motion_hot(void) { return toy_motion > 0.12; }
 float toys_lively(void) { return (float)toy_motion; }
 
+/* Ball and liquid: how fast the lit LEDs moved on the last step, in LEDs per second. */
+int toys_at_rest(void) { return toy_speed < 0.5; }
+
 void toys_fire_burst(double now) {
     int slot = 0;
     double oldest = burst_t0[0];
@@ -161,6 +164,7 @@ void toys_fire_burst(double now) {
 }
 
 static void ball_step(double bounce, double gravity, double dt) {
+    double p0 = ball_p;
     double gy = accel_y;
     if (gy > 0.08) gy -= 0.08;
     else if (gy < -0.08) gy += 0.08;
@@ -195,6 +199,7 @@ static void ball_step(double bounce, double gravity, double dt) {
         ball_v = 0.0;
         ball_apex = ball_p;
     }
+    toy_speed = fabs(ball_p - p0) / dt;
 }
 
 int toys_ball(double now, double bounce, double gravity) {
@@ -203,6 +208,8 @@ int toys_ball(double now, double bounce, double gravity) {
 }
 
 static void liquid_step(double gravity, double viscosity, double dt) {
+    double p0[LIQ_N];
+    memcpy(p0, liq_p, sizeof p0);
     double gy = accel_y;
     if (gy > 0.08) gy -= 0.08;
     else if (gy < -0.08) gy += 0.08;
@@ -239,6 +246,11 @@ static void liquid_step(double gravity, double viscosity, double dt) {
             }
             limit = liq_p[i] + 1.0;
         }
+    }
+    toy_speed = 0;
+    for (int i = 0; i < LIQ_N; i++) {
+        double sp = fabs(liq_p[i] - p0[i]) / dt;
+        if (sp > toy_speed) toy_speed = sp;
     }
 }
 

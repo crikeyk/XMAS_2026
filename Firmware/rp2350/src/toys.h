@@ -6,6 +6,7 @@ void toys_reset(double now);
 void toys_sense(double now, double gx, double gy, double gz, int burst_mode);
 int toys_motion_hot(void);
 float toys_lively(void);
+int toys_at_rest(void);
 void toys_fire_burst(double now);
 int toys_burst_busy(void);
 int toys_ball(double now, double bounce, double gravity);

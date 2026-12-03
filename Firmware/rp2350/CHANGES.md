@@ -8,6 +8,10 @@ The number in `VERSION` is the build. Bump it before building a firmware you wan
 
 `flashed.log` is local and is not committed. It is the list of which device got which build.
 
+## 26
+
+2026-12-03. Ball and liquid only sleep once they have stopped as well as the cane. After `sleep_s` without cane motion it also waits until the lit LEDs move slower than 0.5 LED/s for `sleep_s`. If they never settle (`bounce` of 1 or more, or a slow drift on a level cane) it sleeps 10 s after the last cane motion (or `sleep_s`, if that is longer). Other modes are unchanged. Otherwise the same as 25.
+
 ## 25
 
 2026-12-03. The cane no longer lights every LED during the 2 s rail release. It was meant to load the rail so it collapsed faster, but it showed as a flash before the cane went dark and looked like a bug. The LEDs stay off. If a cane on battery is seen staying on after a good arm (`rail held after release` in `log.txt`), put it back. Otherwise the same as 24.
