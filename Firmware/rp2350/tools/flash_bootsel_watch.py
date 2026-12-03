@@ -23,6 +23,8 @@ import time
 
 _REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 UF2 = os.path.join(_REPO, "Firmware", "rp2350", "build", "pov_wand.uf2")
+if not os.path.exists(UF2):
+    UF2 = os.path.join(_REPO, "Firmware", "rp2350", "release", "pov_wand.uf2")
 SEED = os.path.join(_REPO, "Firmware", "rp2350", "seed")
 VERSION_FILE = os.path.join(_REPO, "Firmware", "rp2350", "VERSION")
 FLASH_LOG = os.path.join(_REPO, "Firmware", "rp2350", "flashed.log")
