@@ -8,6 +8,18 @@ The number in `VERSION` is the build. Bump it before building a firmware you wan
 
 `flashed.log` is local and is not committed. It is the list of which device got which build.
 
+## 16
+
+2026-12-03. `log.txt` on the drive now records things that went wrong, so a cane that misbehaved on battery can be read afterwards. Each line is `fw N +Ts message`, T being seconds since that boot. It records a restart by the watchdog (stalled loop) or after three failed sleeps, the accelerometer not answering at boot, the accelerometer leaving run mode (the first three per boot), and each refused sleep. It is only written with no PC attached, because a write behind a mounted PC can corrupt the drive, so nothing is recorded while plugged in. It keeps the last 30 lines. A boot no longer deletes `log.txt`. The file is for people only: deleting it or writing junk into it is harmless and the cane makes a new one. Otherwise the same as 15.
+
+## 15
+
+2026-12-03. A cane whose settings had an error (the blinking fault screen) did not enumerate on USB when it was powered up or reset: Windows said "USB device not recognized" and the drive could not be reached to fix the file. The fault loop slept 50 ms between USB services, which is too slow for enumeration. It now sleeps 1 ms. Found on hardware by setting `SLEEP_S = abc` and rebooting. Otherwise the same as 14, which was tested on a USB-powered cane: the run-mode check recovers a knocked CTRL1 within a second, the watchdog resets a stalled loop after about 8 s, three failed sleep arms reboot it, and the bootsel file works, including from fault mode. Sleeping on battery is not tested.
+
+## 14
+
+2026-12-03. A cane that woke and then sat blinking, never swinging and never sleeping, now recovers. Nothing used to check that the accelerometer was still in run mode, so a lost write left it with no samples until the battery was pulled. The main loop now checks once a second while no swing is locked, puts the chip back and logs `accelerometer left run mode`. `accel_run_mode` reads its writes back and retries. A hardware watchdog (8 s) reboots a stalled loop, and three failed sleep arms in a row on battery reboot the cane. USB-powered canes are not rebooted, because the rail never dropping is normal there. Put a file called `bootsel` (or `bootsel.txt`, any content) on the drive and the cane deletes it and enters the USB bootloader after the PC finishes writing, so no button is needed. Do not use 14: a settings error stops it enumerating on USB (fixed in 15).
+
 ## 13
 
 2026-12-03. Text and the swing timing. The firmware reads the accelerometer when the chip says a new sample is ready, instead of on a 2.5 ms timer. The chip makes a sample every 2.5 ms, so the timer beat against it and each sample was stamped up to 2.5 ms late by a wandering amount, which blurs the letters. Timing stays on the clock if the ready flag never shows, and the boot log says which. The average delay the old read added is kept, so `SHIFT_MS` should still be right. Text now draws `" ; % & # $ @ < > [ ] | ^ \`, which used to be blank. Curly quotes and long dashes pasted from a word processor become `'`, `"` and `-` instead of three blank cells, and any other character outside plain ASCII draws as one `?`.

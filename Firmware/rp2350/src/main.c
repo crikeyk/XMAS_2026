@@ -14,8 +14,11 @@
 #include "bsp/board_api.h"
 #include "pico/bootrom.h"
 #include "pico/stdlib.h"
+#include "hardware/watchdog.h"
+#include "hardware/structs/watchdog.h"
 
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -26,7 +29,52 @@ static Tracker g_track;
 
 static void warn_cb(const char *msg) { pov_log("POV> PROBLEM: %s", msg); }
 
+
 static double pov_now(void) { return (double)time_us_64() / 1000000.0; }
+
+/* A stalled main loop, or a sleep that keeps failing on the chip side, ends in a
+ * reboot. Otherwise the cane blinks until the battery is pulled. */
+#define WATCHDOG_MS 8000
+#define SLEEP_FAILS_BEFORE_REBOOT 3
+#define RUN_MODE_CHECK_S 1.0
+#define SLEEP_FAIL_MAGIC 0x534C4650u /* 'SLFP', in a watchdog scratch register across the reboot */
+
+/* Things worth finding in log.txt afterwards. The file is only written with no PC
+ * attached, since a write behind a mounted PC can corrupt the drive, so lines wait
+ * here until then. Anyone can delete or rewrite the file; nothing reads it back. */
+#define EVENT_MAX 8
+#define EVENT_SETTLE_S 5.0
+static char g_events[EVENT_MAX][100];
+static int g_event_n;
+
+static void pov_event(const char *fmt, ...) {
+    char msg[72];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof msg, fmt, ap);
+    va_end(ap);
+    pov_log("POV> %s", msg);
+    if (g_event_n < EVENT_MAX)
+        snprintf(g_events[g_event_n++], sizeof g_events[0], "fw %s +%.0fs %s", FW_VERSION, pov_now(), msg);
+}
+
+/* force is for just before the rail drops, when a few seconds' wait would lose the lines. */
+static void events_save(int force) {
+    if (!g_event_n || usb_host_connected()) return;
+    if (!force && pov_now() < EVENT_SETTLE_S) return;
+    for (int i = 0; i < g_event_n; i++) storage_save_log(g_events[i]);
+    g_event_n = 0;
+}
+
+/* Leave the program for the USB bootloader. The watchdog is turned off first,
+ * or it would reset the board out of the bootloader a few seconds later. */
+static void enter_bootloader(void) {
+    pov_log("POV> bootsel file found. Entering the USB bootloader.");
+    pov_log_flush();
+    leds_put(0);
+    hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
+    reset_usb_boot(0, 0);
+}
 
 static void wait_ms(int ms) {
     absolute_time_t until = make_timeout_time_ms(ms);
@@ -160,8 +208,14 @@ int main(void) {
     reset_usb_boot(0, 0);
 #endif
 
+    if (watchdog_caused_reboot()) {
+        uint32_t why = watchdog_hw->scratch[0];
+        pov_event(why == SLEEP_FAIL_MAGIC ? "restarted after repeated sleep failures"
+                                          : "restarted by the watchdog: the main loop stalled");
+    }
+    watchdog_hw->scratch[0] = 0;
     int who = accel_who();
-    if (who != 0x11) pov_log("POV> PROBLEM: accelerometer who=0x%02X (expected 11)", who);
+    if (who != 0x11) pov_event("PROBLEM: accelerometer who=0x%02X (expected 11)", who);
 
     memset(&g_settings, 0, sizeof g_settings);
     g_settings.warn = warn_cb;
@@ -202,14 +256,21 @@ int main(void) {
     double sleep_fail_until = -1.0;
     int shown = -1;
     float fade[20];
+    double t_mode_check = pov_now();
+    int sleep_fails = 0;
+    int mode_events = 0; /* only the first few go to log.txt, or a dead chip would write flash every second */
+
+    watchdog_enable(WATCHDOG_MS, 0);
 
     while (1) {
+        watchdog_update();
         usb_task();
         pov_log_flush();
+        events_save(0);
         double now = pov_now();
         if (g_settings.fault) {
             leds_put(((int)(now * 2.0) & 1) ? ((1u << 20) - 1u) : 0);
-            sleep_us(50000);
+            sleep_us(1000); /* USB must be serviced every few ms or a cold boot into a fault never enumerates */
         } else if (shipped) {
             leds_put(0);
         } else if (mode_swings(g_settings.mode)) {
@@ -267,6 +328,23 @@ int main(void) {
         }
 
         now = pov_now();
+        /* Nothing else notices the chip dropping out of run mode, and a cane
+         * that gets no samples never swings and never times out into sleep. */
+        if (!g_settings.fault && !shipped && !g_track.locked && now - t_mode_check >= RUN_MODE_CHECK_S) {
+            t_mode_check = now;
+            if (!accel_run_mode_ok()) {
+                int was1 = accel_read(0x20), was4 = accel_read(0x23);
+                int fixed = accel_run_mode();
+                const char *res = fixed ? "Restored." : "Could not restore it.";
+                if (mode_events++ < 3)
+                    pov_event("PROBLEM: accelerometer left run mode (ctrl1=0x%02x ctrl4=0x%02x). %s", was1, was4, res);
+                else
+                    pov_log("POV> PROBLEM: accelerometer left run mode (ctrl1=0x%02x ctrl4=0x%02x). %s", was1, was4, res);
+                t_rd = pov_now();
+            }
+        }
+
+        now = pov_now();
         if (!g_settings.fault && !shipped && g_settings.sleep_on) {
             int timed_out;
             if (g_settings.mode == MODE_RAIN || g_settings.mode == MODE_TWINKLE)
@@ -277,8 +355,25 @@ int main(void) {
             } else
                 timed_out = now - g_track.last_motion > g_settings.sleep_s;
             if (timed_out && now >= sleep_fail_until) {
+                events_save(1);
                 int rc = sleep_enter(g_settings.wake_g);
                 if (rc != 0) sleep_fail_until = pov_now() + 30.0;
+                /* -1 and -2 are the chip refusing to arm. -3 is the rail not
+                 * dropping, which is normal on USB. */
+                if (rc == -1 || rc == -2) {
+                    sleep_fails++;
+                    pov_event("PROBLEM: sleep refused (%s), %d in a row", rc == -1 ? "interrupt latched" : "wake not armed", sleep_fails);
+                } else {
+                    sleep_fails = 0;
+                }
+                if (sleep_fails >= SLEEP_FAILS_BEFORE_REBOOT && !usb_host_connected()) {
+                    pov_log("POV> PROBLEM: sleep failed %d times in a row. Rebooting.", sleep_fails);
+                    pov_log_flush();
+                    events_save(1);
+                    watchdog_hw->scratch[0] = SLEEP_FAIL_MAGIC;
+                    watchdog_reboot(0, 0, 10);
+                    while (1) tight_loop_contents();
+                }
                 now = pov_now();
                 awake_since = now;
                 memset(&g_track, 0, sizeof g_track);
@@ -292,7 +387,10 @@ int main(void) {
 
         if (flash_disk_host_idle(500)) {
             pov_log("POV> files changed, loading them");
-            if (storage_load(&g_loaded)) apply_files();
+            if (storage_load(&g_loaded)) {
+                if (g_loaded.bootsel) enter_bootloader();
+                apply_files();
+            }
             int now_off = !g_settings.fault && g_settings.mode == MODE_OFF;
             if (shipped && !now_off) {
                 stay_awake_set(1);

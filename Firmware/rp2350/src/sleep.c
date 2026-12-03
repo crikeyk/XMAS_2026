@@ -6,6 +6,7 @@
 #include "usb_app.h"
 
 #include "hardware/gpio.h"
+#include "hardware/watchdog.h"
 #include "hardware/powman.h"
 #include "pico/aon_timer.h"
 #include "pico/low_power.h"
@@ -51,7 +52,10 @@ void wake_int_setup(double wake_g) {
 
 static void wait_ms(int ms) {
     absolute_time_t until = make_timeout_time_ms(ms);
-    while (!time_reached(until)) usb_task();
+    while (!time_reached(until)) {
+        watchdog_update();
+        usb_task();
+    }
 }
 
 static int int_source_idle(void) {

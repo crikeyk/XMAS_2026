@@ -15,6 +15,7 @@ if [[ ! -f "$uf2" ]]; then
 fi
 
 echo "Flashing firmware ${version}."
-echo "Hold BOOTSEL and plug a candycane in. Unplug it when it says ready."
+echo "Plug a candycane in. One running firmware 14 or later is kicked into boot mode."
+echo "An older one needs BOOTSEL held while plugging in. Unplug it when it says ready."
 echo "It keeps waiting for the next one. Ctrl+C stops it."
 exec python3 -u Firmware/rp2350/tools/flash_bootsel_watch.py

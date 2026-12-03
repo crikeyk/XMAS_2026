@@ -78,7 +78,7 @@ static int our_files_present(void) {
 
 static int keep_file(const char *name) {
     return !strcmp(name, "settings.txt") || !strcmp(name, "message.txt") ||
-           !strcmp(name, "image.bmp");
+           !strcmp(name, "image.bmp") || !strcmp(name, "log.txt");
 }
 
 /* Drop anything the flasher or an older build left behind. One name at a
@@ -269,6 +269,16 @@ int storage_load(Loaded *out) {
         out->bmp_len = n;
         out->have_bmp = 1;
         if (n == BMP_CAP) pov_log("POV> PROBLEM: image.bmp is too big; the extra is ignored");
+    }
+    /* Drop a file called bootsel on the drive to reach the USB bootloader without
+     * the button. Deleted here so the new firmware does not bounce straight back. */
+    static const char *const bootsel_names[] = { "bootsel", "bootsel.txt" };
+    for (unsigned i = 0; i < sizeof bootsel_names / sizeof bootsel_names[0]; i++) {
+        if (!file_exists(bootsel_names[i])) continue;
+        char path[40];
+        snprintf(path, sizeof path, "0:%s", bootsel_names[i]);
+        f_unlink(path);
+        out->bootsel = 1;
     }
     unmount_fs();
     g_msc_busy = 0;

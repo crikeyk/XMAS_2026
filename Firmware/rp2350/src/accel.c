@@ -135,9 +135,14 @@ void accel_pins_idle(void) {
     gpio_set_dir(PIN_CS, GPIO_OUT);
 }
 
-void accel_run_mode(void) {
-    accel_write(0x20, 0x77);
-    accel_write(0x23, 0x88 | (3 << 4));
+int accel_run_mode(void) {
+    for (int i = 0; i < 3; i++) {
+        accel_write(0x20, 0x77);
+        accel_write(0x23, 0x88 | (3 << 4));
+        if (accel_run_mode_ok()) return 1;
+        sleep_ms(2);
+    }
+    return 0;
 }
 
 void accel_wake_config(int threshold, int low_power) {

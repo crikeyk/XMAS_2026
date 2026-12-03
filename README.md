@@ -9,6 +9,7 @@ The firmware that ships is the bare-metal program in `Firmware/rp2350/`. Plugged
 - `message.txt` is the words. One line is large type. Two lines (the seed file is `MERRY` / `XMAS`) are two smaller rows.
 - `settings.txt` is the everyday file. `MODE` chooses the show and defaults to `text`. The other shows are `image`, `ball`, `liquid`, `rain`, `twinkle`, `burst`, and `off` (shipping: the accelerometer holds INT2 high, so the microcontroller stays off until the cane is plugged into a computer and the mode is changed). `BOUNCE` is the fraction of bounce energy the ball keeps, from 0 to 1. At 1 it returns to the same height on every bounce. Rain and twinkle run for `PLAY_S` seconds from wake. The other shows sleep after `SLEEP_S` seconds with no motion.
 - `advanced.txt` is the tuning. The swing axis is `-x`. The wand learns how long each direction takes and draws each pass at that pace, on one shared clock. `SHIFT_MS` starts at 6. Leave it alone unless the picture is wrong.
+- `log.txt` is written by the cane, not by you. It lists restarts and chip problems, one line each, and the swing summaries, but only while no computer is attached, so a cane that misbehaved on battery can be read once it is plugged in. It is safe to delete or edit; the cane starts a new one.
 - `image.bmp` is the picture used when settings select image mode. Draw in black and save it as a bitmap with the same name.
 
 On battery the cane powers off after about a second with no motion. A shake turns it back on. USB power holds the rail up, so sleep can only be seen with the cable unplugged. The micro asserts keep-awake (GP21) before it reconfigures the accelerometer. INT2 is the gate of the battery switch, not a GPIO.
@@ -28,6 +29,27 @@ cmake --build Firmware/rp2350/build
 The build number is `Firmware/rp2350/VERSION`. Bump it before a build you want to tell apart from the last one. What changed in each number is `Firmware/rp2350/CHANGES.md`. A cane prints `POV> fw 1` at boot and keeps the same number in `version.txt` on its drive.
 
 Hold BOOTSEL while plugging the cane in, then copy `Firmware/rp2350/build/pov_wand.uf2` onto the `RP2350` drive. To program a pile of boards, run `Firmware/rp2350/tools/flash_bootsel_watch.py`. It copies that UF2 onto every board that enumerates in the bootloader, then leaves `settings.txt`, `advanced.txt`, `message.txt`, `image.bmp` and `version.txt` on the drive. The first four come from `Firmware/rp2350/seed`. Unplug a board when the watcher says it is ready. The next board can be plugged in while the previous one is still being finished. A cane that is already running is left alone. Each board the watcher finishes is appended to `Firmware/rp2350/flashed.log` as the time, the USB serial, the firmware number, and the UF2 hash. That file stays on this machine.
+
+### Building and flashing on this Windows machine (no button)
+
+Everything needed is already in `tools_local/` (gitignored): ARM GCC, CMake, Ninja, pico-sdk, picotool and a Python 3.12. The system has no Python on `PATH`, and `uv` is the only other option. From Git Bash at the repo root:
+
+```sh
+T=$PWD/tools_local
+export PATH="$T/python:$T/arm/bin:$T/ninja:$T/cmake/cmake-4.5.1-windows-x86_64/bin:$PATH" PICO_SDK_PATH=$T/sdk/pico-sdk
+cmake -G Ninja -DPICO_BOARD=pico2 -Dpicotool_DIR=$T/picotool/picotool -S Firmware/rp2350 -B Firmware/rp2350/build   # first time only
+cmake --build Firmware/rp2350/build
+```
+
+`tools_local/python/python3.exe` is a copy of `python.exe`, because `CMakeLists.txt` calls `python3`. Bump `Firmware/rp2350/VERSION` first if you want to tell builds apart.
+
+To get a running cane into the bootloader without BOOTSEL, create an empty file called `bootsel` (or `bootsel.txt`) on its CANDYCANE drive, for example `touch /d/bootsel`. Firmware 14 and later notice it once the PC has been quiet for 0.5 s, delete it, and reboot into the USB bootloader. The drive turns into the RP2350 one (`INDEX.HTM`, `INFO_UF2.TXT`) within a few seconds. A cane on firmware 13 or earlier needs BOOTSEL held once. Then flash it:
+
+```sh
+tools_local/picotool/picotool/picotool.exe load -v -x Firmware/rp2350/build/pov_wand.uf2
+```
+
+`load -v -x` verifies and then reboots into the new firmware, and it leaves the drive files alone. The drive letter is whatever Windows assigns. After boot, `settings.txt` on the drive starts with `# Firmware N`, which confirms the build that is running. `tools/flash_bootsel_watch.py` and `flash.sh` only work on Linux. They also find a running cane on firmware 14 or later and write the `bootsel` file to it themselves, so no button is needed. If a cane stops enumerating (USB not recognised), put it in BOOTSEL by hand and read its drive back with `picotool save -r 0x10100000 0x10110000 out.bin`. The FAT starts there, so a bad file can be patched in place and written back with `picotool load -o <sector address> <4096-byte file>`. `release/pov_wand.uf2` is a committed copy that has to be updated by hand.
 
 ## Pins
 

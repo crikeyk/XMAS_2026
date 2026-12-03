@@ -19,8 +19,9 @@ void accel_pins_idle(void);
 /* Freeze SCK and MOSI with CS high so a dying rail cannot clock a new mode in. */
 void accel_park_bus(void);
 void accel_unpark_bus(void);
-/* 400 Hz high-res, the mode used while the wand is drawing. */
-void accel_run_mode(void);
+/* 400 Hz high-res, the mode used while the wand is drawing. Reads it back and
+ * writes again up to 3 times. 0 means the chip never took it. */
+int accel_run_mode(void);
 /* Motion interrupt on INT2, active low. low_power also drops to 50 Hz and leaves INT1 undriven. */
 void accel_wake_config(int threshold, int low_power);
 /* Read back what accel_run_mode and accel_wake_config wrote. 0 means the chip

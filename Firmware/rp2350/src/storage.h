@@ -18,6 +18,7 @@ typedef struct Loaded {
     int have_advanced;
     int have_message;
     int have_bmp;
+    int bootsel; /* bootsel or bootsel.txt was on the drive. It is deleted on load. */
 } Loaded;
 
 int storage_init(void);

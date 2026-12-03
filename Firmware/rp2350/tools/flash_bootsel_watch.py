@@ -3,7 +3,10 @@
 then leave only the seed files on its drive.
 
 The boot ROM enumerates as USB 2e8a:000f and a volume named RP2350, including
-on the RP2354. A board already running the wand (2e8a:0191, CANDYCANE) is ignored.
+on the RP2354. A board already running the wand (2e8a:0191, CANDYCANE) gets an
+empty file called bootsel written to its drive, which firmware 14 and later
+answer by rebooting into the bootloader. Older firmware ignores the file and
+needs BOOTSEL held. A board this script just programmed is not kicked again.
 Each appearance is programmed once; unplug and plug again to program it again.
 After the candycane reboots, the drive is reduced to settings.txt,
 message.txt and image.bmp, copied from Firmware/rp2350/seed. The firmware
@@ -30,6 +33,7 @@ VERSION_FILE = os.path.join(_REPO, "Firmware", "rp2350", "VERSION")
 FLASH_LOG = os.path.join(_REPO, "Firmware", "rp2350", "flashed.log")
 KEEP = ("settings.txt", "message.txt", "image.bmp")
 BY_ID = "/dev/disk/by-id/usb-RPI_RP2350_*-part1"
+WAND_VID_PID = ("2e8a", "0191")
 SEED_DATA = {}
 SEED_HASH = {}
 _count_lock = threading.Lock()
@@ -277,6 +281,46 @@ def reset_drive(serial):
     )
 
 
+def running_wands():
+    """USB serials of candycanes that are running firmware, not in the bootloader."""
+    found = set()
+    for base in glob.glob("/sys/bus/usb/devices/*"):
+        try:
+            with open(os.path.join(base, "idVendor")) as fh:
+                vid = fh.read().strip()
+            with open(os.path.join(base, "idProduct")) as fh:
+                pid = fh.read().strip()
+            if (vid, pid) != WAND_VID_PID:
+                continue
+            with open(os.path.join(base, "serial")) as fh:
+                found.add(fh.read().strip())
+        except OSError:
+            continue
+    return found
+
+
+def kick(serial):
+    """Drop a file called bootsel on a running cane. Firmware 14 and later reboot
+    into the bootloader once the write settles, so no button is needed."""
+    try:
+        print(f"{time.strftime('%H:%M:%S')}  {serial} is running, asking it to enter the bootloader", flush=True)
+        dev = wait_for_wand(serial, 10)
+        if not dev:
+            raise RuntimeError("the CANDYCANE drive did not appear")
+        target = os.path.realpath(mountpoint(dev))
+        if not target.startswith("/run/media/") and not target.startswith("/media/"):
+            raise RuntimeError(f"refusing to write to {target}")
+        write_file(os.path.join(target, "bootsel"), b"")
+        dirfd = os.open(target, os.O_RDONLY)
+        try:
+            os.fsync(dirfd)
+        finally:
+            os.close(dirfd)
+        print(f"{time.strftime('%H:%M:%S')}  {serial} bootsel written. Firmware 13 and older ignore it: hold BOOTSEL for those.", flush=True)
+    except Exception as exc:
+        print(f"PROBLEM: {serial}: could not kick it: {exc}", flush=True)
+
+
 def program(serial, dev):
     load_seed()
     stamp = time.strftime("%H:%M:%S")
@@ -318,21 +362,36 @@ def main():
         return 1
     load_seed()
     print(f"watching for RP2350 bootloader. firmware {UF2}  fw {firmware_version()}", flush=True)
-    print("hold BOOTSEL and plug a board in. unplug it when it says ready.", flush=True)
+    print("plug a board in. one running firmware 14 or later is kicked into the bootloader; otherwise hold BOOTSEL. unplug it when it says ready.", flush=True)
     done = set()
+    kicked = set()
+    last_seen = {}  # serial -> time, for boards this run already kicked or programmed
     while True:
         try:
             present = boot_devices()
+            running = running_wands()
         except Exception as exc:
             print(f"PROBLEM: {exc}", flush=True)
             time.sleep(0.5)
             continue
         here = {serial for serial, _dev in present}
         done -= done - here
+        now = time.time()
+        # A board is forgotten only after it has been gone a few seconds, because it
+        # drops off USB for a moment on every reboot between the two modes.
+        for serial in here | running:
+            last_seen[serial] = now
+        for serial in [s for s, t in last_seen.items() if now - t > 5]:
+            del last_seen[serial]
+            kicked.discard(serial)
+        for serial in running - kicked - here:
+            kicked.add(serial)
+            threading.Thread(target=kick, args=(serial,), daemon=True).start()
         for serial, dev in present:
             if serial in done:
                 continue
             done.add(serial)
+            kicked.add(serial)  # the cane it becomes after programming must be left alone
             try:
                 program(serial, dev)
             except Exception as exc:
